@@ -55,9 +55,13 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: ignis-windows
-          path: |
-            target/release/bundle/nsis/*.exe
-            ignis-cli-windows-x64.zip
+          path: target/release/bundle/nsis/*.exe
+          retention-days: 90
+      # artefato separado: não muda a pasta dos outros (o Flatpak lê pacotes/deb/)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ignis-cli-windows
+          path: ignis-cli-windows-x64.zip
           retention-days: 90
 
   linux:
@@ -92,7 +96,11 @@ jobs:
           path: |
             target/release/bundle/deb/*.deb
             target/release/bundle/appimage/*.AppImage
-            ignis-cli-linux-x64.tar.gz
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ignis-cli-linux
+          path: ignis-cli-linux-x64.tar.gz
           retention-days: 90
 
   rpm-fedora:
