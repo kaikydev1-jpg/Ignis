@@ -35,6 +35,8 @@ pub struct Settings {
     pub primeira_execucao_feita: bool,
     /// Estilo dos botões da janela: "auto" (segue o sistema), "windows", "gnome", "kde" ou "mac".
     pub botoes_janela: String,
+    /// Recusar modelos cuja licença proíbe uso comercial (erro `licenca_nao_comercial`).
+    pub somente_uso_comercial: bool,
 }
 
 impl Default for Settings {
@@ -52,6 +54,7 @@ impl Default for Settings {
             modelo_padrao: None,
             primeira_execucao_feita: false,
             botoes_janela: "auto".into(),
+            somente_uso_comercial: false,
         }
     }
 }
@@ -88,6 +91,7 @@ pub struct SettingsPatch {
     /// String vazia remove.
     pub modelo_padrao: Option<String>,
     pub botoes_janela: Option<String>,
+    pub somente_uso_comercial: Option<bool>,
 }
 
 impl SettingsPatch {
@@ -124,6 +128,9 @@ impl SettingsPatch {
         }
         if let Some(v) = self.botoes_janela {
             s.botoes_janela = v.trim().to_lowercase();
+        }
+        if let Some(v) = self.somente_uso_comercial {
+            s.somente_uso_comercial = v;
         }
         s.sanitize();
     }

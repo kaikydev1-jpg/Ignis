@@ -274,7 +274,7 @@ async fn modelo_ja_no_computador_nao_e_baixado_de_novo() {
     let catalogo = comum::catalogo_com(&[("qwen3-0.6b", "Qwen3 0.6B", "Qwen3-0.6B-Q8_0.gguf", &sha, bytes.len() as u64, true)]);
     let amb = comum::ambiente_com(
         comum::Opcoes { catalog: Some(catalogo), ..Default::default() },
-        Some(PastasLocais { ollama: vec![], hugging_face: Some(hf.clone()), lm_studio: vec![] }),
+        Some(PastasLocais { ollama: vec![], hugging_face: Some(hf.clone()), lm_studio: vec![], ..Default::default() }),
     );
     let m = &amb.motor;
     m.detect_now().await;
@@ -312,7 +312,7 @@ async fn preparar_usa_modelo_pequeno_que_ja_esta_no_computador() {
     let catalogo = comum::catalogo_com(&[("qwen3-0.6b", "Qwen3 0.6B", "Qwen3-0.6B-Q8_0.gguf", &"e".repeat(64), 600_000_000, true)]);
     let amb = comum::ambiente_com(
         comum::Opcoes { catalog: Some(catalogo), ..Default::default() },
-        Some(PastasLocais { ollama: vec![], hugging_face: None, lm_studio: vec![lm.clone()] }),
+        Some(PastasLocais { ollama: vec![], hugging_face: None, lm_studio: vec![lm.clone()], ..Default::default() }),
     );
     let m = &amb.motor;
     m.detect_now().await;

@@ -14,3 +14,6 @@ ignis-core = { path = "../ignis-core" }
 tokio.workspace = true
 serde_json.workspace = true
 tracing-subscriber.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true

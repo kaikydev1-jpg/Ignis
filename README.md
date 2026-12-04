@@ -135,7 +135,7 @@ IGNIS_TEST_ENGINE_ARCHIVE=llama-b12271-bin-ubuntu-x64.tar.gz IGNIS_TEST_MODEL=qw
 |---|---|
 | `crates/ignis-core` | Núcleo: detecção, escolha de motor, orçamento, modelos, Ollama, supervisor do llama-server, API |
 | `crates/fake-llama-server` | Placa simulada (imita o llama-server) e testes de ponta a ponta |
-| `crates/ignis-cli` | Linha de comando para diagnóstico (`detectar`, `servir`, `gguf`, `ollama`) |
+| `crates/ignis-cli` | Linha de comando para diagnóstico (`detectar`, `servir`, `gguf`, `ollama`); `servir --embutido` leva o Ignis por dentro de outro programa (CONTRATO_VALKODE.md, seção 7) |
 | `app/src-tauri` | Aplicativo (bandeja + janela em processo separado) |
 | `app/ui` | Janela em HTML/CSS/JS puro, em português |
 | `manifest/` | Motores fixados (`motores.json`) e catálogo de modelos (`catalogo.json`) |

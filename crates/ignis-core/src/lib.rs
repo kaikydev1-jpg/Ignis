@@ -22,6 +22,7 @@ pub mod hub;
 pub mod janela;
 pub mod licenca;
 pub mod locais;
+pub mod metricas;
 pub mod models;
 pub mod ollama;
 pub mod paths;
