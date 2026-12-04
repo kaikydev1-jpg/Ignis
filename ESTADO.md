@@ -3,7 +3,7 @@
 > Toda retomada começa por aqui. Atualizado antes de cada pausa.
 
 ## Situação
-**Versão 0.5.0** (pedido do OpenMesh: Ignis embutido; branch `claude/project-thread-5g5s8i`, em cima da 0.4.0): `ignis-cli servir --embutido --pasta --porta 0 --pai --token` com linha JSON de pronto e saída quando o pai fecha; modelos do Ignis instalado como fonte; `somente_uso_comercial`; memória e processador ao vivo em `/motor/estado`; `ignis-cli` sozinho nas versões oficiais. Contrato na seção 7 do CONTRATO_VALKODE.md.
+**Versão 0.5.0** (pedido do OpenMesh: Ignis embutido; **publicada em 04/12/2026** com CI e instaladores verdes no Windows e no Linux; PRs #1 e #2 no branch padrão; o `ignis-cli-linux-x64.tar.gz` baixado da versão conferiu pelo SHA-256 e subiu embutido com a linha de pronto): `ignis-cli servir --embutido --pasta --porta 0 --pai --token` com linha JSON de pronto e saída quando o pai fecha; modelos do Ignis instalado como fonte; `somente_uso_comercial`; memória e processador ao vivo em `/motor/estado`; `ignis-cli` sozinho nas versões oficiais. Contrato na seção 7 do CONTRATO_VALKODE.md.
 **Versão 0.4.0** (pedidos da Fornalha e da Erethea; publicada em 21/11/2026 com CI verde no Windows e no Linux) e **0.3.1** antes dela (GitHub Releases, sem login e sem prazo; as anteriores continuam lá):
 https://github.com/kaikydev1-jpg/Ignis/releases/latest, com arquivos por sistema
 (`Ignis-Windows.exe`, `Ignis-Fedora.rpm`, `Ignis-Flatpak.flatpak`, `Ignis-Ubuntu-Debian.deb`,
