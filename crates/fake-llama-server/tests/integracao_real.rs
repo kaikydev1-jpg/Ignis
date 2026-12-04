@@ -121,6 +121,7 @@ async fn llama_server_oficial_de_ponta_a_ponta() {
             pastas_locais: Some(Default::default()),
             audio_manifest_override: None,
             instalacao_override: None,
+            ..Default::default()
         },
     );
     motor.start_background();
@@ -313,6 +314,7 @@ async fn voz_comercial_de_verdade_pelo_ignis() {
             pastas_locais: Some(Default::default()),
             audio_manifest_override: None,
             instalacao_override: None,
+            ..Default::default()
         },
     );
     motor.start_background();

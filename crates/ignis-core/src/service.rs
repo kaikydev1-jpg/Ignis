@@ -188,6 +188,8 @@ pub enum MotorError {
     AudioNaoPreparado(String),
     #[error("{0}")]
     Reservada(String),
+    #[error("{0}")]
+    LicencaNaoComercial(String),
 }
 
 impl MotorError {
@@ -202,6 +204,7 @@ impl MotorError {
             | MotorError::AudioNaoPreparado(_)
             | MotorError::Reservada(_) => 503,
             MotorError::ArquivoSumiu(_) | MotorError::Falhou(_) => 500,
+            MotorError::LicencaNaoComercial(_) => 403,
         }
     }
     pub fn codigo(&self) -> &'static str {
@@ -216,6 +219,7 @@ impl MotorError {
             MotorError::Invalido(_) => "invalid_request_error",
             MotorError::AudioNaoPreparado(_) => "audio_nao_preparado",
             MotorError::Reservada(_) => "placa_reservada",
+            MotorError::LicencaNaoComercial(_) => "licenca_nao_comercial",
         }
     }
 }
@@ -244,6 +248,13 @@ pub struct MotorOptions {
     pub audio_manifest_override: Option<crate::audio::ManifestoAudio>,
     /// Tipo de instalação (testes); None = descobre sozinho.
     pub instalacao_override: Option<crate::atualizador::Instalacao>,
+    /// Embutido em outro programa (`ignis-cli servir --embutido`): sem atualizador próprio,
+    /// sem "abrir com o computador"; quem hospeda troca o binário.
+    pub embutido: bool,
+    /// Porta fixa da API (0 = o sistema escolhe uma livre); ignora a porta do `config.json`.
+    pub porta_fixa: Option<u16>,
+    /// Exige `Authorization: Bearer <token>` em todas as rotas.
+    pub token: Option<String>,
 }
 
 /// Pastas de modelos de outros programas (Ollama, Hugging Face, LM Studio).
@@ -252,6 +263,8 @@ pub struct PastasLocais {
     pub ollama: Vec<PathBuf>,
     pub hugging_face: Option<PathBuf>,
     pub lm_studio: Vec<PathBuf>,
+    /// Pastas de dados do Ignis instalado normalmente (lidas pelo `modelos.json` dele).
+    pub ignis: Vec<PathBuf>,
 }
 
 impl PastasLocais {
@@ -260,6 +273,7 @@ impl PastasLocais {
             ollama: crate::ollama::default_dirs(),
             hugging_face: crate::locais::pasta_hugging_face(),
             lm_studio: crate::locais::pastas_lm_studio(),
+            ignis: crate::locais::pastas_ignis(),
         }
     }
 }
@@ -278,6 +292,9 @@ impl Default for MotorOptions {
             pastas_locais: None,
             audio_manifest_override: None,
             instalacao_override: None,
+            embutido: false,
+            porta_fixa: None,
+            token: None,
         }
     }
 }
@@ -342,6 +359,12 @@ pub struct Motor {
     auto_teste: bool,
     hf_token: RwLock<Option<String>>,
     hf_nome: RwLock<Option<String>>,
+    embutido: bool,
+    porta_fixa: Option<u16>,
+    token: Option<String>,
+    /// Memória e processador medidos na hora (para `/motor/estado`).
+    ao_vivo: tokio::sync::Mutex<crate::metricas::Medidor>,
+    ao_vivo_json: RwLock<Option<Value>>,
     pub shutdown: CancellationToken,
 }
 
@@ -413,6 +436,10 @@ impl Motor {
         let _ = paths.ensure();
         let mut settings: Settings = crate::paths::read_json(&paths.config_file()).unwrap_or_default();
         settings.sanitize();
+        if opts.embutido {
+            settings.abrir_com_computador = false;
+            settings.procurar_atualizacoes = false;
+        }
         let manifest = opts.manifest_override.unwrap_or_else(|| EngineManifest::load(&paths.engines_manifest_override()));
         let catalog = opts.catalog_override.unwrap_or_else(|| Catalog::load(&paths.catalog_override()));
         let estado: EstadoPersistido = crate::paths::read_json(&paths.state_file()).unwrap_or_default();
@@ -470,6 +497,11 @@ impl Motor {
             auto_teste: opts.auto_teste,
             hf_token: RwLock::new(crate::hub::load_token(&paths.config_dir)),
             hf_nome: RwLock::new(None),
+            embutido: opts.embutido,
+            porta_fixa: opts.porta_fixa,
+            token: opts.token.filter(|t| !t.is_empty()),
+            ao_vivo: tokio::sync::Mutex::new(crate::metricas::Medidor::default()),
+            ao_vivo_json: RwLock::new(None),
             shutdown: CancellationToken::new(),
             paths,
         })
@@ -488,6 +520,20 @@ impl Motor {
 
     pub fn porta_rx(&self) -> watch::Receiver<u16> {
         self.porta_tx.subscribe()
+    }
+
+    /// Porta pedida na linha de comando (0 = livre), que vale mais que a do `config.json`.
+    pub fn porta_fixa(&self) -> Option<u16> {
+        self.porta_fixa
+    }
+
+    pub fn embutido(&self) -> bool {
+        self.embutido
+    }
+
+    /// Senha exigida pela API (`Authorization: Bearer`), se houver.
+    pub fn token(&self) -> Option<&str> {
+        self.token.as_deref()
     }
 
     fn touch(&self) {
@@ -605,7 +651,7 @@ impl Motor {
         // entrada com o caminho atual (o AppImage pode ter mudado de lugar).
         {
             let mut s = self.settings.write().unwrap();
-            if s.abrir_com_computador {
+            if s.abrir_com_computador && !self.embutido {
                 if let Some(l) = &self.launcher {
                     if let Err(e) = autostart::set(true, Some(l)) {
                         tracing::warn!("autostart: {e}");
@@ -926,6 +972,7 @@ impl Motor {
             tokio::time::sleep(Duration::from_millis(100)).await;
         }
         let model = self.registry.lock().unwrap().get(model_id).cloned().ok_or_else(|| MotorError::ModeloNaoEncontrado(model_id.into()))?;
+        self.conferir_licenca(&model.nome, self.uso_comercial_de(&model).uso_comercial)?;
         // conversa e embeddings ficam em lugares separados: um não tira o outro da placa
         let sl = slot(model.embeddings);
         let mut guard = self.loaded[sl].lock().await;
@@ -1546,7 +1593,15 @@ impl Motor {
 
     /// Baixa um modelo do catálogo (retoma se já houver parte baixada).
     fn pastas_locais(&self) -> PastasLocais {
-        self.pastas_locais.clone().unwrap_or_else(PastasLocais::do_sistema)
+        let mut p = self.pastas_locais.clone().unwrap_or_else(PastasLocais::do_sistema);
+        p.ignis.retain(|d| d != &self.paths.data_dir);
+        p
+    }
+
+    /// O mesmo arquivo (pelo SHA-256) no Ollama, no Hugging Face ou no Ignis instalado.
+    fn achar_no_computador(&self, sha: &str) -> Option<crate::locais::ModeloLocal> {
+        let p = self.pastas_locais();
+        crate::locais::achar_por_sha256(sha, &p.ollama, p.hugging_face.as_deref()).or_else(|| crate::locais::achar_no_ignis(sha, &p.ignis))
     }
 
     /// Modelos GGUF que outros programas já baixaram neste computador.
@@ -1564,6 +1619,7 @@ impl Motor {
         if let Some(hf) = &p.hugging_face {
             v.extend(crate::locais::ggufs_hugging_face(hf));
         }
+        v.extend(crate::locais::ggufs_ignis(&p.ignis).into_iter().map(|(m, _)| m));
         v.extend(crate::locais::ggufs_lm_studio(&p.lm_studio));
         let usados: Vec<PathBuf> = self.registry.lock().unwrap().modelos.iter().map(|m| m.arquivo.clone()).collect();
         v.retain(|m| !usados.contains(&m.caminho));
@@ -1579,8 +1635,7 @@ impl Motor {
             // modelo com visão: o arquivo de visão vem junto no download normal
             return None;
         }
-        let p = self.pastas_locais();
-        let local = crate::locais::achar_por_sha256(&m.sha256, &p.ollama, p.hugging_face.as_deref())?;
+        let local = self.achar_no_computador(&m.sha256)?;
         if local.tamanho != m.tamanho {
             return None;
         }
@@ -2079,9 +2134,8 @@ impl Motor {
             Value::Null
         } else {
             let cat = self.catalog();
-            let p = self.pastas_locais();
             match cat.test_model() {
-                Some(t) => match crate::locais::achar_por_sha256(&t.sha256, &p.ollama, p.hugging_face.as_deref()) {
+                Some(t) => match self.achar_no_computador(&t.sha256) {
                     Some(l) => json!({"id": t.id, "nome": t.nome, "tamanho": t.tamanho, "ja_no_computador": l.fonte.nome()}),
                     None => match self
                         .modelos_no_computador()
@@ -2368,6 +2422,11 @@ impl Motor {
         let old = self.settings();
         let mut new = old.clone();
         patch.apply(&mut new);
+        if self.embutido {
+            // quem hospeda cuida disso
+            new.abrir_com_computador = false;
+            new.procurar_atualizacoes = false;
+        }
         if let Some(p) = &new.llama_server_proprio {
             if !p.is_file() {
                 return Err(MotorError::Invalido(format!("Não achei o arquivo {}.", p.display())));
@@ -2419,6 +2478,9 @@ impl Motor {
 
     /// Aplica a atualização aceita: "motor" ou "catalogo".
     pub fn apply_update(self: &Arc<Self>, item: &str) -> Result<(), MotorError> {
+        if self.embutido && item == "app" {
+            return Err(MotorError::Invalido("Este Ignis está embutido em outro programa: quem atualiza é o programa que o abriu.".into()));
+        }
         let info = self.update_info().ok_or_else(|| MotorError::Invalido("Procure atualizações primeiro.".into()))?;
         let remoto = info.remoto.clone().ok_or_else(|| MotorError::Invalido("Procure atualizações primeiro.".into()))?;
         match item {
@@ -2502,6 +2564,7 @@ impl Motor {
         let api = self.api_status();
         let porta = api.clone().unwrap_or(s.porta);
         let bench = self.bench();
+        let ao_vivo = self.ao_vivo_json.read().unwrap().clone();
         let teste_atual = det.as_ref().map(|d| self.bench_is_current(d)).unwrap_or(false);
         let carregado = self.loaded_info();
         let motor_info = carregado.as_ref().map(|i| json!({"variante": i.variante, "backend": i.backend, "nome": i.motor_nome}));
@@ -2529,7 +2592,8 @@ impl Motor {
             "sistema": det.as_ref().map(|d| &d.sistema),
             "placa": det.as_ref().and_then(|d| d.principal()),
             "placas": det.as_ref().map(|d| &d.placas),
-            "ram": det.as_ref().map(|d| json!({"total_mb": d.ram_total_mb, "livre_mb": d.ram_livre_mb})),
+            "ram": det.as_ref().map(|d| json!({"total_mb": d.ram_total_mb,
+                "livre_mb": ao_vivo.as_ref().and_then(|a| a["ram_livre_mb"].as_u64()).unwrap_or(d.ram_livre_mb)})),
             "motor": motor_info,
             "proximo_motor": proximo_motor,
             "motor_forcado": s.motor_forcado,
@@ -2547,8 +2611,13 @@ impl Motor {
             },
             "aceleradores": self.aceleradores_json(),
             "vram": det.as_ref().and_then(|d| d.principal()).map(|g| json!({
-                "placa": g.nome, "total_mb": g.vram_total_mb, "livre_mb": g.vram_livre_mb,
+                "placa": g.nome, "total_mb": g.vram_total_mb,
+                "livre_mb": ao_vivo.as_ref().and_then(|a| a["vram_livre_mb"].as_u64()).or(g.vram_livre_mb),
+                "livre_mb_deteccao": g.vram_livre_mb,
             })),
+            "ao_vivo": ao_vivo,
+            "embutido": self.embutido,
+            "somente_uso_comercial": s.somente_uso_comercial,
             "reserva": self.reserva_json(),
             "modelos_carregados": self.carregados_json(),
             "precisa_preparar": self.needs_preparation(),
@@ -2560,6 +2629,82 @@ impl Motor {
             "requisicoes_ativas": self.ativos(),
             "detectado": det.is_some(),
         })
+    }
+
+    /// Mede memória livre (placa e RAM) e o processador de cada motor rodando agora.
+    /// No máximo uma vez a cada 2 s; quem chama junto espera e usa a mesma medida.
+    pub async fn medir_ao_vivo(&self) {
+        let mut med = self.ao_vivo.lock().await;
+        if med.quando.is_some_and(|t| t.elapsed() < Duration::from_secs(2)) {
+            return;
+        }
+        // (papel, executável, pid) de cada motor que dá para ver agora (um carregando fica de fora)
+        let mut procs: Vec<(String, String, u32)> = Vec::new();
+        let nome_exe = |sv: &Server| sv.spec.exe.file_stem().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        for (sl, papel) in [(SLOT_CONVERSA, "conversa"), (SLOT_EMBEDDINGS, "embeddings")] {
+            if let Ok(g) = self.loaded[sl].try_lock() {
+                if let Some(pid) = g.as_ref().and_then(|l| l.server.pid()) {
+                    procs.push((papel.into(), nome_exe(&g.as_ref().unwrap().server), pid));
+                }
+            }
+        }
+        for f in crate::audio::Familia::TODAS {
+            if let Ok(g) = self.audio_slots[f.indice()].try_lock() {
+                if let Some(r) = g.as_ref() {
+                    if let Some(pid) = r.server.pid() {
+                        procs.push((f.chave().into(), nome_exe(&r.server), pid));
+                    }
+                }
+            }
+        }
+        // processo novo: precisa de duas leituras para ter o uso
+        let novos: Vec<u32> = procs.iter().map(|p| p.2).filter(|p| !med.conhece(*p)).collect();
+        if !novos.is_empty() {
+            for p in novos {
+                med.cpu_pct(p);
+            }
+            tokio::time::sleep(Duration::from_millis(250)).await;
+        }
+        let processos: Vec<Value> = procs
+            .iter()
+            .map(|(papel, nome, pid)| json!({"papel": papel, "nome": nome, "pid": pid, "cpu_pct": med.cpu_pct(*pid)}))
+            .collect();
+        med.manter_so(&procs.iter().map(|p| p.2).collect::<Vec<_>>());
+        let cpu_total: f64 = processos.iter().filter_map(|p| p["cpu_pct"].as_f64()).sum();
+        let (ram_total, ram_livre) = if self.detection_override.is_some() {
+            self.detection().map(|d| (d.ram_total_mb, d.ram_livre_mb)).unwrap_or((0, 0))
+        } else {
+            crate::util::system_memory_mb()
+        };
+        let placa = self.detection().and_then(|d| d.principal().cloned());
+        let vram_livre = match &placa {
+            Some(g) if self.detection_override.is_none() => gpu::vram_livre_agora(g).await.or(g.vram_livre_mb),
+            Some(g) => g.vram_livre_mb,
+            None => None,
+        };
+        med.quando = Some(std::time::Instant::now());
+        *self.ao_vivo_json.write().unwrap() = Some(json!({
+            "quando": now_unix(),
+            "vram_total_mb": placa.as_ref().and_then(|g| g.vram_total_mb),
+            "vram_livre_mb": vram_livre,
+            "ram_total_mb": ram_total,
+            "ram_livre_mb": ram_livre,
+            "nucleos": std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1),
+            "cpu_motores_pct": (cpu_total * 10.0).round() / 10.0,
+            "processos": processos,
+        }));
+    }
+
+    /// Com `somente_uso_comercial` ligado, recusa modelo cuja licença proíbe uso comercial.
+    /// "condicional" (condições ou licença não informada) passa: a nota explica.
+    pub fn conferir_licenca(&self, nome: &str, uso: &str) -> Result<(), MotorError> {
+        if uso == crate::licenca::NAO && self.settings().somente_uso_comercial {
+            return Err(MotorError::LicencaNaoComercial(format!(
+                "A licença de {nome} proíbe uso comercial, e este Ignis está em \"somente uso comercial\". \
+                 Escolha outro modelo ou desligue a opção em /motor/config."
+            )));
+        }
+        Ok(())
     }
 
     /// Uso comercial de um modelo instalado: do catálogo (escolhido a dedo) ou pela licença

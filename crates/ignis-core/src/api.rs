@@ -67,7 +67,12 @@ pub fn origin_allowed(o: &str) -> bool {
     matches!(o, "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost")
 }
 
-async fn guard(req: Request, next: Next) -> Response {
+/// Compara sem parar no primeiro caractere diferente (não entrega a senha pelo tempo).
+fn mesmo_segredo(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+async fn guard(State(m): M, req: Request, next: Next) -> Response {
     if let Some(host) = req.headers().get(header::HOST).and_then(|h| h.to_str().ok()) {
         if !host_allowed(host) {
             return err_response(403, "acesso_negado", "A API do Ignis só aceita pedidos deste computador (127.0.0.1).");
@@ -90,6 +95,19 @@ async fn guard(req: Request, next: Next) -> Response {
             }
         }
         return r;
+    }
+    if let Some(t) = m.token() {
+        let ok = req
+            .headers()
+            .get(header::AUTHORIZATION)
+            .and_then(|h| h.to_str().ok())
+            .and_then(|h| h.strip_prefix("Bearer "))
+            .is_some_and(|dado| mesmo_segredo(dado.trim().as_bytes(), t.as_bytes()));
+        if !ok {
+            let mut r = err_response(401, "token_invalido", "Este Ignis pede a senha: mande \"Authorization: Bearer <token>\".");
+            add_cors(&mut r, origin.as_deref());
+            return r;
+        }
     }
     let mut r = next.run(req).await;
     add_cors(&mut r, origin.as_deref());
@@ -171,7 +189,7 @@ pub fn router(motor: Arc<Motor>) -> Router {
         .route("/motor/hf/baixar", post(hf_baixar))
         .route("/motor/hf/conta", get(hf_conta).post(hf_conta_salvar))
         .layer(DefaultBodyLimit::max(LIMITE_PEDIDO))
-        .layer(middleware::from_fn(guard))
+        .layer(middleware::from_fn_with_state(motor.clone(), guard))
         .with_state(motor)
 }
 
@@ -434,8 +452,29 @@ async fn imagem_gerar(State(m): M, body: Bytes) -> Response {
 }
 
 async fn vozes_listar(State(m): M) -> Response {
-    let data: Vec<Value> = m.vozes().into_iter().map(|v| json!({"name": v.name, "ref_text": v.ref_text})).collect();
-    ok(json!({"object": "list", "data": data}))
+    // modelos de voz do Ignis e a licença de cada um (as vozes clonadas só funcionam no OmniVoice)
+    let modelos: Vec<Value> = m
+        .audio_manifest()
+        .modelos
+        .iter()
+        .filter(|x| matches!(x.familia, crate::audio::Familia::Voz | crate::audio::Familia::VozComercial))
+        .fold(Vec::new(), |mut v: Vec<Value>, x| {
+            let id = if x.familia == crate::audio::Familia::Voz { "omnivoice" } else { "chatterbox" };
+            if !v.iter().any(|y| y["id"] == json!(id)) {
+                v.push(
+                    json!({"id": id, "nome": x.nome, "licenca": x.licenca, "uso_comercial": crate::licenca::de_bool(Some(x.uso_comercial)),
+                              "clonagem": x.familia == crate::audio::Familia::Voz}),
+                );
+            }
+            v
+        });
+    let omni = modelos.iter().find(|x| x["id"] == json!("omnivoice")).map(|x| x["uso_comercial"].clone()).unwrap_or(Value::Null);
+    let data: Vec<Value> = m
+        .vozes()
+        .into_iter()
+        .map(|v| json!({"name": v.name, "ref_text": v.ref_text, "model": "omnivoice", "uso_comercial": omni}))
+        .collect();
+    ok(json!({"object": "list", "data": data, "modelos": modelos}))
 }
 
 async fn vozes_salvar(State(m): M, body: Bytes) -> Response {
@@ -517,7 +556,17 @@ async fn audio_preparar(State(m): M, body: Bytes) -> Response {
         .ok()
         .and_then(|v| v.get("familias").and_then(|f| f.as_array()).cloned())
         .map(|a| a.iter().filter_map(|x| x.as_str().and_then(crate::audio::Familia::de_texto)).collect())
-        .unwrap_or_else(|| crate::audio::Familia::PADRAO.to_vec());
+        .unwrap_or_else(|| {
+            // "somente uso comercial": a voz padrão vira a comercial
+            let troca = |f: crate::audio::Familia| {
+                if f == crate::audio::Familia::Voz && m.settings().somente_uso_comercial {
+                    crate::audio::Familia::VozComercial
+                } else {
+                    f
+                }
+            };
+            crate::audio::Familia::PADRAO.iter().map(|f| troca(*f)).collect()
+        });
     match m.preparar_audio(pedidas) {
         Ok(()) => ok(json!({"ok": true})),
         Err(e) => e.into_response(),
@@ -702,6 +751,7 @@ async fn proxy(m: Arc<Motor>, path: &'static str, embeddings: bool, body: Bytes)
 }
 
 async fn estado(State(m): M) -> Response {
+    m.medir_ao_vivo().await;
     ok(m.status_json())
 }
 
@@ -1250,10 +1300,13 @@ async fn hf_conta_salvar(State(m): M, Json(b): Json<TokenBody>) -> Response {
 /// Mantém a API no ar, trocando de porta quando a configuração mudar.
 pub async fn serve(motor: Arc<Motor>) {
     let mut rx = motor.porta_rx();
+    let fixa = motor.porta_fixa();
     loop {
-        let porta = *rx.borrow_and_update();
+        let porta = fixa.unwrap_or(*rx.borrow_and_update());
         match tokio::net::TcpListener::bind(("127.0.0.1", porta)).await {
             Ok(listener) => {
+                // porta 0: o sistema escolheu uma livre
+                let porta = listener.local_addr().map(|a| a.port()).unwrap_or(porta);
                 tracing::info!("API do Ignis em http://127.0.0.1:{porta}");
                 motor.set_api_status(Ok(porta));
                 let shutdown = motor.shutdown.clone();
@@ -1263,7 +1316,8 @@ pub async fn serve(motor: Arc<Motor>) {
                     .with_graceful_shutdown(async move {
                         tokio::select! {
                             _ = shutdown.cancelled() => {}
-                            _ = rx2.changed() => {}
+                            // porta da linha de comando não muda pela configuração
+                            _ = rx2.changed(), if fixa.is_none() => {}
                         }
                     })
                     .await;
@@ -1277,7 +1331,7 @@ pub async fn serve(motor: Arc<Motor>) {
                 motor.aviso("erro", msg);
                 tokio::select! {
                     _ = motor.shutdown.cancelled() => {}
-                    _ = rx.changed() => {}
+                    _ = rx.changed(), if fixa.is_none() => {}
                     _ = tokio::time::sleep(Duration::from_secs(15)) => {}
                 }
             }

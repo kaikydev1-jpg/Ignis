@@ -90,6 +90,10 @@ pub struct Opcoes {
     pub catalog: Option<Catalog>,
     /// Tipo de instalação simulado (padrão: manual, como rodando do código).
     pub instalacao: Option<ignis_core::atualizador::Instalacao>,
+    /// Embutido em outro programa (OpenMesh).
+    pub embutido: bool,
+    /// Senha da API (`Authorization: Bearer`).
+    pub token: Option<String>,
 }
 
 impl Default for Opcoes {
@@ -100,6 +104,8 @@ impl Default for Opcoes {
             tick_ms: 200,
             catalog: None,
             instalacao: None,
+            embutido: false,
+            token: None,
         }
     }
 }
@@ -145,6 +151,9 @@ pub fn ambiente_com(op: Opcoes, pastas_locais: Option<PastasLocais>) -> Ambiente
             pastas_locais,
             audio_manifest_override: Some(manifesto_audio_simulado()),
             instalacao_override: Some(op.instalacao.unwrap_or(ignis_core::atualizador::Instalacao::Manual)),
+            embutido: op.embutido,
+            porta_fixa: None,
+            token: op.token.clone(),
         },
     );
     Ambiente { dir, motor, paths }
@@ -294,7 +303,11 @@ pub fn manifesto_audio_simulado() -> ignis_core::audio::ManifestoAudio {
         url_base: "http://127.0.0.1:9/nao-existe/".into(),
         motores,
         modelos: vec![
-            modelo("voz-teste", Familia::Voz, &["base.gguf", "tok.gguf"]),
+            ModeloAudio {
+                licenca: "CC BY-NC 4.0 (uso não comercial)".into(),
+                uso_comercial: false,
+                ..modelo("voz-teste", Familia::Voz, &["base.gguf", "tok.gguf"])
+            },
             modelo("whisper-teste", Familia::Transcricao, &["ggml.bin"]),
             modelo("chatterbox-teste", Familia::VozComercial, &["mtl.gguf", "codec.gguf"]),
             modelo("imagem-teste", Familia::Imagem, &["difusao.gguf", "texto.gguf", "vae.safetensors"]),

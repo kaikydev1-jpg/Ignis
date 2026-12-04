@@ -3,6 +3,7 @@
 > Toda retomada começa por aqui. Atualizado antes de cada pausa.
 
 ## Situação
+**Versão 0.5.0** (pedido do OpenMesh: Ignis embutido; branch `claude/project-thread-5g5s8i`, em cima da 0.4.0): `ignis-cli servir --embutido --pasta --porta 0 --pai --token` com linha JSON de pronto e saída quando o pai fecha; modelos do Ignis instalado como fonte; `somente_uso_comercial`; memória e processador ao vivo em `/motor/estado`; `ignis-cli` sozinho nas versões oficiais. Contrato na seção 7 do CONTRATO_VALKODE.md.
 **Versão 0.4.0** (pedidos da Fornalha e da Erethea; publicada em 21/11/2026 com CI verde no Windows e no Linux) e **0.3.1** antes dela (GitHub Releases, sem login e sem prazo; as anteriores continuam lá):
 https://github.com/kaikydev1-jpg/Ignis/releases/latest, com arquivos por sistema
 (`Ignis-Windows.exe`, `Ignis-Fedora.rpm`, `Ignis-Flatpak.flatpak`, `Ignis-Ubuntu-Debian.deb`,
@@ -61,7 +62,7 @@ Próximo passo: o criador instala a 0.3.0, roda o TESTE_DO_CRIADOR.md (seções 
   - sem menu de botão direito, zoom ou seleção solta de página;
   - **barra de título integrada** (como VS Code/Discord): sem a barra cinza do sistema; o topo do Ignis arrasta a janela, duplo clique maximiza, botões minimizar/maximizar/fechar no jeito de cada sistema (Windows 11; no Linux segue lado, ordem e estilo do sistema: bolinhas tipo Mac, GNOME ou KDE; **Matsu OS** (sistema do criador, Fedora Atomic; o nome traz o ano: Matsu 27 OS, 28…) é reconhecido pelo os-release e usa as cores exatas da referência dele; escolha manual em Motor (sem opção Matsu, que é automática)).
 - **Placa simulada** (`crates/fake-llama-server`) e testes de ponta a ponta.
-- **`ignis-cli`**: `detectar`, `servir`, `gguf`, `ollama`, `versao`.
+- **`ignis-cli`**: `detectar`, `servir`, `gguf`, `ollama`, `versao`. Desde a 0.5.0, `servir --embutido` (OpenMesh): pasta própria, porta 0 com linha JSON `{"ignis":"pronto","porta",...}` no stdout (registro no stderr), sem atualizador nem autostart, sai com stdin fechado / `--pai` sumido / SIGTERM, `--token`/`IGNIS_TOKEN`; sai nas versões como `ignis-cli-linux-x64.tar.gz` e `ignis-cli-windows-x64.zip` (com `vcrt/`).
 - **CI** (`.github/workflows/ci.yml`): fmt, clippy `-D warnings` e testes em Linux e Windows, incluindo o llama-server oficial com modelo de 0,5 B.
 - **Instaladores** (`.github/workflows/instaladores.yml`):
   - NSIS por usuário (Windows), RPM gerado dentro de um container Fedora 44, .deb, AppImage e Flatpak;
@@ -104,6 +105,7 @@ Próximo passo: o criador instala a 0.3.0, roda o TESTE_DO_CRIADOR.md (seções 
 | **0.4.0** Motores Vulkan | voz comercial e imagem compilam com Vulkan no Linux e no Windows; a voz comercial Vulkan sobe e gera áudio num Vulkan de software (lavapipe). **Placa de verdade: não provado** |
 | **0.4.0** Voz comercial pelo Ignis de verdade (CI, processador) | teste `voz_comercial_de_verdade_pelo_ignis`: o Ignis baixa o motor da release `motores-audio-2` e o Chatterbox do Hugging Face pelo manifesto embutido, confere os SHA-256, sobe o `tts-server` e fala por `/v1/audio/speech` com `"model": "chatterbox"` (Linux e Windows) |
 | **0.4.0** `json_schema` | teste com o llama-server oficial no CI (com e sem streaming): a resposta segue o esquema e traz só as chaves pedidas |
+| **0.5.0** Ignis embutido (testes locais no Linux) | `ignis-cli` de verdade aberto como o OpenMesh abre: porta livre avisada na linha JSON, 401 sem senha e 200 com ela, pasta própria, sai ao fechar o stdin e quando o `--pai` some, porta ocupada → linha de erro e código 1 (`crates/ignis-cli/tests/servir.rs`); placa simulada: senha em todas as rotas, `somente_uso_comercial` recusando conversa CC BY-NC e OmniVoice e deixando Apache e Chatterbox, licença na lista de vozes, `ao_vivo` com o processo do llama-server e uso de processador, embutido sem atualizador/autostart, modelo do Ignis instalado usado sem baixar e sem mexer lá (`tests/embutido.rs`) |
 | Flatpak de verdade | instalou, rodou, leu a distro real do sistema (`/run/host`), gravou o autostart com `flatpak run` e rodou o llama-server oficial dentro do sandbox (41 tokens/s) |
 
 ## O que só a placa real prova
@@ -117,9 +119,11 @@ Está em **TESTE_DO_CRIADOR.md**:
 - **voz e transcrição na placa de verdade** (RX 580 e outras pelo Vulkan): o CI só tem processador;
 - **0.4.0 (TESTE_DO_CRIADOR.md, seção 13):** imagem na RX 580 pelo Vulkan (tempo e memória), voz comercial na placa e se soa natural em português, reserva da placa liberando a memória de verdade, aceleradores reais no `/motor/estado`, conversa + embeddings juntos numa placa de 8 GB, Qwen3-VL 4B vendo uma foto;
 - **não testado nem com placa simulada:** o caso em que o modelo de conversa só cabe se o de embeddings sair (a lógica existe em `ensure_loaded`, mas os modelos de teste são pequenos demais para apertar a memória simulada);
+- **0.5.0 (TESTE_DO_CRIADOR.md, seção 14):** embutido ao lado do Ignis instalado de verdade (porta, VRAM dividida entre os dois, modelos do instalado/Flatpak achados), `ao_vivo` batendo com a VRAM do sistema na RX 580 (sysfs/DXGI/nvidia-smi só foram vistos com placa simulada);
 - **atualizar com um clique** em cada sistema de verdade (Windows, Fedora, Ubuntu, AppImage, Flatpak, Matsu OS, Fedora Atomic): o primeiro teste real é da 0.3.0 para a próxima versão.
 
 ## Próxima ação exata
+00. **0.5.0:** passar ao chat do OpenMesh que o embutido está pronto (CONTRATO_VALKODE.md seção 7; baixar `ignis-cli-*` da tag `v0.5.0`). Voz comercial já é o Chatterbox (MIT); **Kokoro-82M** (Apache 2.0, sem clonagem) ficou de fora: pediria motor novo (kokoro.cpp) compilado no CI e uma `motores-audio-3`. Fazer só se o OpenMesh pedir uma voz mais leve.
 0. **0.4.0:** o criador instala, roda o TESTE_DO_CRIADOR.md seção 13 (imagem e voz comercial na RX 580, reserva, embeddings) e avisa a Fornalha e a Erethea das rotas novas (CONTRATO_VALKODE.md tem tudo).
 1. O criador instala a 0.3.0, roda o TESTE_DO_CRIADOR.md (seções 10, voz e transcrição, e 11, atualização) e manda o resultado (e o "Copiar relatório" onde algo der diferente).
 2. O criador passa o `docs/IGNIS_PARA_AZURIA.md` (seção 7 tem o texto pronto) para o chat do Azúria Voice.
@@ -174,6 +178,9 @@ Está em **TESTE_DO_CRIADOR.md**:
 | Imagem (0.4.0) | **stable-diffusion.cpp** (`sd-server`) + **Z-Image Turbo** (Apache 2.0): Q4_0 nas placas de 7 GB+, Q3_K nas menores e no processador; `--offload-to-cpu` e VAE em blocos para caber em 8 GB; 8 passos, sem CFG | Roda pelo Vulkan (RX 580 sem ROCm); os binários oficiais de Linux pedem GLIBC 2.43, então o Ignis compila no Ubuntu 22.04 |
 | codec.cpp no Windows (0.4.0) | Compilado com o gcc do MSYS2 (a `libttsbackbone` usa opções do ligador GNU), exportando tudo e levando as DLLs do gcc | O MSVC não liga a `libttsbackbone` como o projeto escreveu |
 | Motores de voz/transcrição na `motores-audio-2` | Os mesmos arquivos da `motores-audio-1` (copiados e conferidos pelo SHA-256), sem recompilar | Não trocar binários já testados |
+| Ignis embutido (0.5.0) | `--embutido` exige pasta própria; sai com o stdin fechado (o pai mantém um pipe); senha por `IGNIS_TOKEN` (a linha de comando é visível a outros programas); `ignis-cli` publicado sozinho em cada versão | Pedido do OpenMesh (sidecar do Tauri); não mexer no Ignis instalado |
+| Somente uso comercial (0.5.0) | Recusa só `uso_comercial: "nao"` (403 `licenca_nao_comercial`); `"condicional"` passa com a nota | O pedido era recusar os não comerciais; condicional (ex.: Llama) pode ser vendido com condições |
+| Medidas ao vivo (0.5.0) | Medidas quando alguém pede `/motor/estado`, no máximo a cada 2 s, só por fontes rápidas (sysfs, DXGI, nvidia-smi); `cpu_pct` em % de um núcleo | Sem custo com a janela fechada (repouso continua leve) |
 | Contexto padrão | 8.192 tokens (reduz sozinho se não couber; mínimo 2.048) | Bom para conversa e código numa placa de 8 GB |
 
 ## Como testar

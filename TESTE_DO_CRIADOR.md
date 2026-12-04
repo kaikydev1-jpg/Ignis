@@ -244,3 +244,15 @@ curl -s http://127.0.0.1:11470/v1/embeddings -H 'content-type: application/json'
 ```
    - **Esperado:** em `/motor/estado`, `modelos_carregados` com os dois; a próxima conversa não recarrega o 8B (resposta rápida).
 6. **Visão leve:** baixe o **Qwen3-VL 4B** no catálogo (filtro "Vê imagens") e mande uma foto pelo Valkode ou pelo formato `image_url`. **Esperado:** descreve a foto; cabe inteiro na placa.
+
+## 14. Ignis embutido (novo na 0.5.0, pedido do OpenMesh)
+O que já foi provado sem placa está no ESTADO.md. Falta provar no seu computador, com o Ignis instalado aberto ao mesmo tempo:
+1. Baixe `ignis-cli-linux-x64.tar.gz` (ou `ignis-cli-windows-x64.zip`) da versão 0.5.0 e rode:
+```bash
+tar xzf ignis-cli-linux-x64.tar.gz
+IGNIS_TOKEN=teste ./ignis-cli servir --embutido --pasta ~/ignis-embutido --porta 0
+```
+   - **Esperado:** uma linha `{"ignis":"pronto","porta":N,...}`. O Ignis instalado continua na porta dele (11470) e na bandeja; o embutido não aparece na bandeja nem no "abrir com o computador".
+2. `curl -s -H 'Authorization: Bearer teste' http://127.0.0.1:N/motor/modelos/computador` → **Esperado:** os modelos do Ignis instalado com `"fonte": "ignis"`. Baixe pelo embutido um modelo que o instalado já tem: **não deve baixar de novo**.
+3. Carregue um modelo grande no instalado e depois outro no embutido. **Esperado:** o segundo cabe no que sobrou da placa (camadas/contexto menores, ou processador), sem travar nenhum dos dois. Mande o `/motor/estado` dos dois (campo `ao_vivo`): a memória de vídeo livre deve bater com a do sistema e `processos` deve mostrar o uso de processador do llama-server enquanto ele responde.
+4. Feche o terminal do embutido (Ctrl+C) e confira que nenhum `llama-server` dele ficou rodando e a memória de vídeo voltou.

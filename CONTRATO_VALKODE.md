@@ -9,7 +9,8 @@
   - Linux: `~/.config/ignis/config.json`
   - Linux (Flatpak): `~/.var/app/io.github.kaikydev1jpg.Ignis/config/ignis/config.json`
   - Windows: `%APPDATA%\ignis\config.json`
-- Sem senha (acesso local). Pedidos com cabeçalho `Host` diferente de
+- Sem senha (acesso local), a não ser no Ignis embutido aberto com `--token` (seção 7).
+  Pedidos com cabeçalho `Host` diferente de
   `127.0.0.1`/`localhost`/`[::1]` são recusados (proteção contra DNS rebinding).
 - Navegadores: só origens locais (`http://localhost:*`, `http://127.0.0.1:*`)
   ou do Tauri são aceitas; sites da internet recebem 403. Programas de desktop
@@ -140,6 +141,9 @@ Sem preparar: `503` com `code: "audio_nao_preparado"`. Detalhes e exemplos em
   - `"chatterbox"` (ou `"chatterbox-multilingual"`, `"voz-comercial"`): **Chatterbox Multilingual, licença MIT, pode ir para produto pago** (desde a 0.4.0, pedido da Fornalha). 23 idiomas pelo `language` (`"pt"`, `"Portuguese"`, `"en"`...; padrão português). Usa a voz do próprio modelo (sem clonagem pelo Ignis; `voice` é ignorado). O Ignis prepara o texto como o modelo espera (minúsculas, Unicode NFKD e a marca do idioma). Chinês e japonês ainda não recebem a conversão de escrita que o modelo pede e podem sair ruins. Preparar: `POST /motor/audio/preparar {"familias":["voz-comercial"]}`.
   - qualquer outro valor (ou nenhum): **OmniVoice, licença CC BY-NC 4.0 (só uso não comercial)**, com vozes clonadas.
 - `GET/POST /v1/audio/voices`, `DELETE /v1/audio/voices/{nome}` — vozes clonadas `{"name", "ref_text", "wav_b64"}`, guardadas pelo Ignis.
+  Desde a 0.5.0 o `GET` também diz a licença: cada voz traz `"model": "omnivoice"` e `uso_comercial`
+  (as vozes clonadas só funcionam no OmniVoice), e `modelos` lista os modelos de voz:
+  `{"id": "omnivoice"|"chatterbox", "nome", "licenca", "uso_comercial": "sim"|"nao", "clonagem"}`.
 - `POST /v1/audio/transcriptions` e `/v1/audio/translations` — multipart igual à OpenAI (`file`, `language`, `response_format`: `json`/`text`/`srt`/`vtt`/`verbose_json`) (Whisper, MIT).
 - Em `GET /v1/models` aparecem `omnivoice` (`"ignis": {"tipo": "voz"}`), `chatterbox` (`"ignis": {"tipo": "voz"}`), `whisper-1` (`"ignis": {"tipo": "transcricao"}`) e `z-image-turbo` (`"ignis": {"tipo": "imagem"}`) quando preparados, com `licenca` e `uso_comercial`.
 
@@ -183,6 +187,8 @@ Sempre neste formato (compatível com a OpenAI, mais `erro` em português):
 | 503 | `sem_motor` | Ignis ainda não foi preparado | pedir para abrir o Ignis e clicar em Preparar |
 | 503 | `sem_modelo` | nenhum modelo instalado | pedir para baixar um modelo no Ignis |
 | 503 | `placa_reservada` | a placa foi reservada por outro programa (`/motor/reservar`) | esperar a reserva acabar ou liberar |
+| 401 | `token_invalido` | Ignis embutido aberto com `--token` e o pedido sem `Authorization: Bearer` certo (0.5.0) | mandar a senha |
+| 403 | `licenca_nao_comercial` | `somente_uso_comercial` ligado e o modelo (de conversa, embeddings ou voz) tem licença que proíbe uso comercial (0.5.0) | escolher outro modelo (ex.: `"model": "chatterbox"` na voz) |
 
 ## 4. Rotas próprias (`/motor/*`)
 Todas respondem JSON. `POST` aceita corpo JSON.
@@ -191,6 +197,7 @@ Todas respondem JSON. `POST` aceita corpo JSON.
 |---|---|
 | `GET /motor/estado` | Tudo de uma vez: `fase` (`parado`, `carregando`, `pronto`, `pausado`, `testando`, `preparando`), `fase_texto`, `placa`, `motor` em uso, `modelo` carregado (contexto, camadas na placa), `velocidade` (`leitura_tps`, `geracao_tps`), `porta`, `api.endereco`, `teste` (resultados do teste de velocidade), `precisa_preparar`, `tarefas` (downloads), `avisos`, `requisicoes_ativas` |
 | `GET /motor/versao` | Versões (seção 1) |
+| `GET /motor/estado` (desde a 0.5.0) | Também medidas **ao vivo** (no máximo a cada 2 s; o pedido espera a medida): `ao_vivo` = `{"quando", "vram_total_mb", "vram_livre_mb", "ram_total_mb", "ram_livre_mb", "nucleos", "cpu_motores_pct", "processos": [{"papel": "conversa"\|"embeddings"\|"voz"\|"transcricao"\|"voz-comercial"\|"imagem", "nome": "llama-server", "pid", "cpu_pct"}]}`. `cpu_pct` é % de **um núcleo** (100 = um núcleo inteiro; passa de 100 com vários); para % do computador, divida por `nucleos`. Um motor carregando no momento fica de fora da lista. `vram.livre_mb` e `ram.livre_mb` passam a ser os ao vivo (`vram.livre_mb_deteccao` guarda o da detecção). E `embutido`, `somente_uso_comercial` |
 | `GET /motor/estado` (desde a 0.4.0) | Também: `aceleradores` (`cuda`, `rocm`, `vulkan`, `processador`, cada um com `existe` (a placa e o sistema têm), `disponivel` (o Ignis consegue usar), `motor_instalado`, `variante`, `motivo`, `dica`) e `em_uso`; `vram` (`placa`, `total_mb`, `livre_mb`); `reserva` (`{"ativa": false}` sem reserva); `modelos_carregados` (conversa e embeddings) |
 | `POST /motor/reservar` `{"mb":12000, "minutos":15}` | Reserva a placa para outro programa (ex.: TRELLIS.2): para as conversas, tira da memória os modelos, a voz e a imagem, e não carrega nada até a reserva acabar (pedidos de modelo respondem 503 `placa_reservada`). Responde `{"ok", "reserva": {"ativa", "mb", "desde", "ate", "restante_seg"}, "descarregados", "vram_total_mb", "vram_livre_mb", "suficiente"}` (`suficiente`: a memória livre medida depois de descarregar chega aos `mb` pedidos; `null` sem `mb`). `minutos` padrão 15, máximo 240; `minutos: 0` libera. Pedir de novo troca a reserva |
 | `GET /motor/reservar` | A reserva atual (`{"ativa": false}` sem reserva) |
@@ -200,7 +207,7 @@ Todas respondem JSON. `POST` aceita corpo JSON.
 | `POST /motor/modelos/cancelar` `{"id":"qwen3-8b"}` | Cancela (a parte baixada fica guardada) |
 | `POST /motor/modelos/remover` `{"id":"…"}` | Remove (apaga só arquivos da pasta do Ignis; do Ollama/arquivos próprios só tira da lista) |
 | `GET /motor/modelos/ollama` | Modelos GGUF achados na pasta do Ollama |
-| `GET /motor/modelos/computador` | Modelos GGUF que outros programas já baixaram: Ollama, Hugging Face (cache do `huggingface_hub`) e LM Studio (`fonte`, `nome`, `caminho`, `tamanho`). Para usar: `POST /motor/modelos/importar` com `{"caminho"}` (ou `{"referencia"}` no Ollama) |
+| `GET /motor/modelos/computador` | Modelos GGUF que outros programas já baixaram: Ollama, Hugging Face (cache do `huggingface_hub`), LM Studio e, desde a 0.5.0, o **Ignis instalado** (`fonte: "ignis"`, quando este Ignis usa outra pasta, ex.: embutido) (`fonte`, `nome`, `caminho`, `tamanho`). Baixar do catálogo um modelo que já está em uma dessas pastas (mesmo SHA-256) usa o arquivo de lá, sem baixar de novo. Para usar: `POST /motor/modelos/importar` com `{"caminho"}` (ou `{"referencia"}` no Ollama) |
 | `POST /motor/modelos/importar` `{"referencia":"llama3.2:3b","modo":"usar"\|"copiar"}` ou `{"caminho":"/x/m.gguf"}` | Importa do Ollama (nunca apaga nada lá) ou um arquivo |
 | `POST /motor/carregar` (ou `/motor/modelos/carregar`) `{"modelo":"…", "contexto"?:16384, "cache_kv"?:"q8_0"}` | Carrega já. `contexto` e `cache_kv` ficam guardados para o modelo e valem quando ele recarrega (`"contexto": null` ou `0` = automático; `"cache_kv": "padrao"` = o geral). Pedido maior do que cabe não falha: carrega o maior que cabe. Responde `contexto_carregado`, `contexto_max`, `contexto_possivel`, `cache_kv`, `atencao_rapida`, `memoria_cache_bytes` |
 | `GET /motor/modelos/memoria?id=…` | Para uma barra de "memória da conversa": `pontos[]` (cada `contexto` com `f16` e `q8_0`: `total_mb`, `cache_mb`, `situacao` = `folga`/`apertado`/`nao-cabe`), `memoria_total_mb`, `memoria_livre_mb`, `onde` (`placa`/`ram`), `automatico` (por cache), `pedido`, `carregado` |
@@ -215,10 +222,10 @@ Todas respondem JSON. `POST` aceita corpo JSON.
 | `GET /motor/motores` | Candidatos (disponível/instalado/motivo/dica), ordem de uso, motor forçado |
 | `POST /motor/motores/forcar` `{"variante":"linux-vulkan"}` ou `{"variante":null}` | Força um motor (ou volta ao automático) |
 | `GET /motor/audio` | Voz, transcrição, voz comercial e imagem (chaves `voz`, `transcricao`, `voz-comercial`, `imagem`): `preparado`, `falta_baixar`, `modelo` (com `licenca` e `uso_comercial`), `motores`, `rodando`; e `vozes` |
-| `POST /motor/audio/preparar` `{"familias":["voz","transcricao","voz-comercial","imagem"]}` | Baixa os motores (Vulkan e processador) e o modelo de cada família. Sem `familias`: voz e transcrição |
+| `POST /motor/audio/preparar` `{"familias":["voz","transcricao","voz-comercial","imagem"]}` | Baixa os motores (Vulkan e processador) e o modelo de cada família. Sem `familias`: voz e transcrição (com `somente_uso_comercial`: voz comercial e transcrição; pedir `"voz"` nesse modo dá 403 `licenca_nao_comercial`) |
 | `POST /motor/audio/descarregar` | Tira a voz, a transcrição, a voz comercial e a imagem da memória |
 | `POST /motor/audio/teste` `{"texto"?, "voz"?}` | Gera uma fala de teste: `{"wav_b64", "segundos", "motor", "modelo"}` |
-| `GET /motor/config` / `POST /motor/config` | Configurações (`porta`, `descarregar_apos_min`, `contexto_preferido`, `abrir_com_computador`, `procurar_atualizacoes` (aviso de versão nova uma vez por dia, ligado por padrão; o nome antigo `procurar_atualizacoes_sozinho` ainda é aceito), `contexto_automatico` (padrão `true`), `cache_kv` (`"f16"` padrão ou `"q8_0"`), `llama_server_proprio`, `modelo_padrao`, `botoes_janela`: `auto`/`windows`/`gnome`/`kde`/`mac`/`matsu`) |
+| `GET /motor/config` / `POST /motor/config` | Configurações (`porta`, `descarregar_apos_min`, `contexto_preferido`, `abrir_com_computador`, `procurar_atualizacoes` (aviso de versão nova uma vez por dia, ligado por padrão; o nome antigo `procurar_atualizacoes_sozinho` ainda é aceito), `contexto_automatico` (padrão `true`), `cache_kv` (`"f16"` padrão ou `"q8_0"`), `llama_server_proprio`, `modelo_padrao`, `botoes_janela`: `auto`/`windows`/`gnome`/`kde`/`mac`/`matsu`, `somente_uso_comercial` (0.5.0, padrão `false`): recusa com 403 `licenca_nao_comercial` modelos cuja licença proíbe uso comercial (`uso_comercial: "nao"`); `"condicional"` passa) |
 | `GET /motor/atualizacoes`, `POST /motor/atualizacoes/procurar`, `POST /motor/atualizacoes/aplicar` `{"item":"app"\|"motor"\|"catalogo"}` | Atualizações (nunca no meio de uma conversa). `"app"` baixa a versão nova do Ignis para o tipo de instalação (`instalacao` em `/motor/estado`), confere o SHA-256, fecha, instala e abre de novo |
 | `GET /motor/hf/buscar?q=qwen3` | Busca qualquer modelo GGUF no Hugging Face (`repo`, `downloads`, `licenca`, `pede_aceite`, `multimodal`) |
 | `GET /motor/hf/repo?repo=dono/nome` | Versões (quantizações) de um repositório, com tamanho, partes, arquivo de visão/áudio (`mmproj`) e uma estimativa de "cabe na placa" |
@@ -270,3 +277,40 @@ const id = r.headers.get("x-ignis-requisicao"); // para POST /motor/parar
 - Mudanças que **quebram** o contrato sobem `api` (1 → 2). Campos novos podem
   aparecer a qualquer momento: ignore o que não conhecer.
 - `llama_cpp.numero` sobe quando o motor é atualizado (atualização aceita pela pessoa).
+
+## 7. Ignis embutido em outro programa (desde a 0.5.0, pedido do OpenMesh)
+Para um programa (ex.: OpenMesh Desktop) levar o Ignis por dentro, sem janela nem bandeja,
+rodando o `ignis-cli` como processo filho. Cada versão oficial traz o `ignis-cli` sozinho:
+`ignis-cli-linux-x64.tar.gz` (o binário; feito no Ubuntu 22.04, roda em distros com glibc 2.35 ou
+mais nova) e `ignis-cli-windows-x64.zip` (`ignis-cli.exe` + pasta `vcrt` com as DLLs do Visual C++
+que os motores precisam; mantenha a pasta ao lado do `.exe`). As somas estão no `SHA256SUMS.txt`
+da mesma versão.
+```
+ignis-cli servir --embutido --pasta <dir> --porta 0 [--pai <pid>] [--token <segredo>]
+```
+| Opção | O que faz |
+|---|---|
+| `--pasta <dir>` | Pasta de dados própria (`<dir>/config` e `<dir>/dados`), igual à variável `IGNIS_HOME`. Obrigatória com `--embutido` |
+| `--porta <n>` | Porta da API, que vale mais que a do `config.json`. **`--porta 0`**: o sistema escolhe uma livre. Porta ocupada → linha `{"ignis":"erro","mensagem":"…"}` e sai com código 1 |
+| `--embutido` | Sem atualizador próprio (não procura versão nova; `POST /motor/atualizacoes/aplicar {"item":"app"}` → 400; quem atualiza é o programa que abriu, trocando o binário), sem "abrir com o computador" (não grava no login), não mexe no `config.json` do Ignis instalado (usa a `--pasta`). O `ignis-cli` nunca teve bandeja nem janela. **Sai quando o stdin fecha**: o pai precisa abrir o Ignis com o stdin num pipe e deixá-lo aberto |
+| `--pai <pid>` | Sai quando esse processo some (confere a cada 1 s) |
+| `--token <segredo>` | Exige `Authorization: Bearer <segredo>` em **todas** as rotas (sem ele: 401 `token_invalido`; o preflight `OPTIONS` do navegador passa). Prefira a variável **`IGNIS_TOKEN`**: a linha de comando de um processo é visível para outros programas do computador |
+
+Quando a API fica pronta, o Ignis imprime **uma linha JSON no stdout** (o registro vai todo para o stderr):
+```json
+{"ignis":"pronto","porta":51234,"api":1,"versao":"0.5.0","pid":4321,"endereco":"http://127.0.0.1:51234/v1","token":true}
+```
+Ao sair (stdin fechado, pai sumiu, Ctrl+C ou SIGTERM), o Ignis para as conversas e fecha os
+motores (llama-server, tts-server, whisper-server, sd-server), liberando a placa. Se o próprio
+`ignis-cli` for morto à força, os motores morrem junto (Linux: `PR_SET_PDEATHSIG`; Windows: job object).
+
+**Modelos do Ignis instalado:** se a pessoa também tem o Ignis instalado normalmente (pacote ou
+Flatpak), o embutido enxerga os modelos dele pelo `modelos.json` (`fonte: "ignis"` em
+`/motor/modelos/computador`) e, ao baixar do catálogo um modelo que já está lá (mesmo SHA-256),
+usa o arquivo de lá (link físico quando dá, senão lê no lugar). Nada é apagado nem mudado na pasta
+do Ignis instalado.
+
+**Dois Ignis ao mesmo tempo (o instalado e o embutido):**
+- **Porta:** cada um tem a sua (o instalado usa a do `config.json`, padrão 11470; o embutido, a de `--porta`; com `--porta 0` nunca colidem).
+- **Memória da placa:** cada carregamento mede a VRAM livre **na hora** (detecção nova antes de carregar), então o que o outro Ignis já ocupa conta como usado, e o contexto e as camadas na placa se ajustam ao que sobra. Se a placa não informar a memória livre (alguns drivers no Flatpak), o Ignis usa a total, e aí os dois podem passar do limite: o llama-server falha ao subir e o Ignis cai para o próximo motor (processador).
+- O que um já carregou não é avisado ao outro: se o instalado carregar depois, ele também mede o que sobrou. Para garantir a placa inteira, use `POST /motor/reservar` no outro.

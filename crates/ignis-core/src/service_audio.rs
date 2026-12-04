@@ -152,6 +152,14 @@ impl Motor {
         if self.detection().is_none() {
             return Err(MotorError::Ocupado("Ainda estou conhecendo a placa; tente de novo em instantes.".into()));
         }
+        // "somente uso comercial": não baixa o que depois seria recusado
+        if self.settings().somente_uso_comercial {
+            for f in &familias {
+                if let Some(nc) = self.audio_man.modelos.iter().find(|m| m.familia == *f && !m.uso_comercial) {
+                    self.conferir_licenca(&nc.nome, crate::licenca::NAO)?;
+                }
+            }
+        }
         let me = self.clone();
         tokio::spawn(async move {
             for f in familias {
@@ -249,6 +257,7 @@ impl Motor {
             ))
         };
         let Some((modelo, arquivos)) = self.audio_modelo_instalado(f) else { return Err(nao_preparado()) };
+        self.conferir_licenca(&modelo.nome, if modelo.uso_comercial { crate::licenca::SIM } else { crate::licenca::NAO })?;
         let falhas = self.audio_falhas.lock().unwrap().clone();
         let motores: Vec<(MotorAudio, std::path::PathBuf)> = self
             .audio_candidatos(f)
