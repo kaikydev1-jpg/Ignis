@@ -464,6 +464,29 @@ pub fn extra_lib_dirs() -> Vec<std::path::PathBuf> {
     ["/opt/rocm/lib", "/opt/rocm/lib64"].iter().map(std::path::PathBuf::from).filter(|p| p.exists()).collect()
 }
 
+/// VRAM livre desta placa agora, só pelas fontes rápidas (sysfs, DXGI e nvidia-smi da NVIDIA):
+/// sem vulkaninfo nem rocminfo, para poder medir a cada poucos segundos.
+pub async fn vram_livre_agora(placa: &Gpu) -> Option<u64> {
+    let mut raw = RawSources::default();
+    if cfg!(target_os = "linux") {
+        raw.sysfs = sysfs::read_drm_cards(Path::new("/sys"));
+    }
+    if cfg!(windows) {
+        raw.dxgi = tokio::task::spawn_blocking(windows::enumerate).await.unwrap_or_default();
+    }
+    if placa.fabricante == Vendor::Nvidia {
+        raw.nvidia_smi = run_tool("nvidia-smi", parse::NVIDIA_SMI_ARGS, Duration::from_secs(3)).await;
+    }
+    let gpus = merge(&raw);
+    let mesma =
+        |g: &&Gpu| g.fabricante == placa.fabricante && placa.pci_dispositivo.is_some() && g.pci_dispositivo == placa.pci_dispositivo;
+    let unica = || {
+        let v: Vec<&Gpu> = gpus.iter().filter(|g| g.fabricante == placa.fabricante).collect();
+        (v.len() == 1).then(|| v[0])
+    };
+    gpus.iter().find(mesma).or_else(unica).and_then(|g| g.vram_livre_mb)
+}
+
 /// Coleta tudo do sistema real.
 pub async fn detect(libs_to_probe: &[String]) -> Detection {
     let t = Duration::from_secs(6);

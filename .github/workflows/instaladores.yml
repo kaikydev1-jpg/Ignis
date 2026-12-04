@@ -44,10 +44,24 @@ jobs:
       - name: Gerar instalador
         working-directory: app/src-tauri
         run: npx --yes ${{ env.TAURI_CLI }} build --bundles nsis
+      - name: ignis-cli (para outros programas levarem o Ignis por dentro)
+        shell: pwsh
+        run: |
+          cargo build --release -p ignis-cli
+          New-Item -ItemType Directory -Force cli/vcrt | Out-Null
+          Copy-Item target/release/ignis-cli.exe cli/
+          Copy-Item app/src-tauri/recursos/vcrt/*.dll cli/vcrt/
+          Compress-Archive -Path cli/* -DestinationPath ignis-cli-windows-x64.zip
       - uses: actions/upload-artifact@v4
         with:
           name: ignis-windows
           path: target/release/bundle/nsis/*.exe
+          retention-days: 90
+      # artefato separado: não muda a pasta dos outros (o Flatpak lê pacotes/deb/)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ignis-cli-windows
+          path: ignis-cli-windows-x64.zip
           retention-days: 90
 
   linux:
@@ -72,12 +86,21 @@ jobs:
           APPIMAGE_EXTRACT_AND_RUN: "1"
           NO_STRIP: "true"
         run: npx --yes ${{ env.TAURI_CLI }} build --bundles deb,appimage
+      - name: ignis-cli (para outros programas levarem o Ignis por dentro)
+        run: |
+          cargo build --release -p ignis-cli
+          tar czf ignis-cli-linux-x64.tar.gz -C target/release ignis-cli
       - uses: actions/upload-artifact@v4
         with:
           name: ignis-linux
           path: |
             target/release/bundle/deb/*.deb
             target/release/bundle/appimage/*.AppImage
+          retention-days: 90
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ignis-cli-linux
+          path: ignis-cli-linux-x64.tar.gz
           retention-days: 90
 
   rpm-fedora:
@@ -175,6 +198,9 @@ jobs:
           um '*.deb'         Ignis-Ubuntu-Debian.deb
           um '*.AppImage'    Ignis-Linux.AppImage
           um 'atualizacoes.json' atualizacoes.json
+          # ignis-cli sozinho (Ignis embutido em outro programa, ex.: OpenMesh)
+          um 'ignis-cli-windows-x64.zip'  ignis-cli-windows-x64.zip
+          um 'ignis-cli-linux-x64.tar.gz' ignis-cli-linux-x64.tar.gz
           # Matsu OS: o mesmo Flatpak, já reconhece o sistema e abre com o visual dele
           cp release/Ignis-Flatpak.flatpak release/Ignis-Matsu-OS.flatpak
           # instalador pelo terminal (descobre o sistema e baixa a versão certa)

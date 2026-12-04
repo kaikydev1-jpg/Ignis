@@ -3,7 +3,9 @@
 //! Antes de baixar um modelo, o Ignis procura o mesmo arquivo aqui:
 //! - **Ollama** guarda cada arquivo como `blobs/sha256-<hash>`;
 //! - **Hugging Face** (cache do `huggingface_hub`) guarda como `models--dono--nome/blobs/<hash>`;
-//! - **LM Studio** guarda com o nome original, em pastas por repositório.
+//! - **LM Studio** guarda com o nome original, em pastas por repositório;
+//! - **Ignis instalado** (quando este é outro, ex.: embutido no OpenMesh com `--pasta`):
+//!   lido pelo `modelos.json` dele, que já traz nome e SHA-256.
 //!
 //! Nos dois primeiros, achar pelo SHA-256 é imediato (o nome do arquivo é o
 //! hash). O Ignis nunca apaga nada dessas pastas.
@@ -18,6 +20,7 @@ pub enum Fonte {
     Ollama,
     HuggingFace,
     LmStudio,
+    Ignis,
 }
 
 impl Fonte {
@@ -26,6 +29,7 @@ impl Fonte {
             Fonte::Ollama => "Ollama",
             Fonte::HuggingFace => "Hugging Face",
             Fonte::LmStudio => "LM Studio",
+            Fonte::Ignis => "Ignis instalado",
         }
     }
 }
@@ -55,6 +59,41 @@ pub fn pasta_hugging_face() -> Option<PathBuf> {
 pub fn pastas_lm_studio() -> Vec<PathBuf> {
     let Some(h) = dirs::home_dir() else { return Vec::new() };
     vec![h.join(".lmstudio").join("models"), h.join(".cache").join("lm-studio").join("models")]
+}
+
+/// Pastas de dados do Ignis instalado normalmente (pacote e Flatpak).
+pub fn pastas_ignis() -> Vec<PathBuf> {
+    let mut v = vec![crate::paths::Paths::do_sistema().data_dir];
+    if cfg!(target_os = "linux") {
+        if let Some(h) = dirs::home_dir() {
+            let flatpak = h.join(".var/app").join(crate::atualizador::APP_ID_FLATPAK).join("data").join(crate::consts::APP_ID);
+            if !v.contains(&flatpak) {
+                v.push(flatpak);
+            }
+        }
+    }
+    v
+}
+
+/// Modelos de outro Ignis (pelo `modelos.json` dele), com o SHA-256 quando ele souber.
+/// Só os que ainda existem no disco; nada é mudado lá.
+pub fn ggufs_ignis(pastas: &[PathBuf]) -> Vec<(ModeloLocal, Option<String>)> {
+    let mut out: Vec<(ModeloLocal, Option<String>)> = Vec::new();
+    for d in pastas {
+        let reg = crate::models::Registry::load(d.join("modelos.json"));
+        for m in reg.modelos.into_iter().filter(|m| m.existe()) {
+            if out.iter().any(|(o, _)| o.caminho == m.arquivo) {
+                continue;
+            }
+            out.push((ModeloLocal { fonte: Fonte::Ignis, tamanho: m.tamanho, nome: m.nome, caminho: m.arquivo }, m.sha256));
+        }
+    }
+    out
+}
+
+/// Procura pelo SHA-256 nos modelos do Ignis instalado.
+pub fn achar_no_ignis(sha: &str, pastas: &[PathBuf]) -> Option<ModeloLocal> {
+    ggufs_ignis(pastas).into_iter().find(|(_, s)| s.as_deref().is_some_and(|s| s.eq_ignore_ascii_case(sha))).map(|(m, _)| m)
 }
 
 fn hex_ok(sha: &str) -> bool {
@@ -192,6 +231,38 @@ mod tests {
         assert_eq!((h.fonte, h.nome.as_str()), (Fonte::HuggingFace, "unsloth/Qwen3-0.6B-GGUF"));
         assert!(achar_por_sha256(&"c".repeat(64), &[ollama], Some(&hf)).is_none());
         assert!(achar_por_sha256("nao-e-hash", &[], None).is_none());
+    }
+
+    #[test]
+    fn enxerga_os_modelos_do_ignis_instalado_sem_mexer_la() {
+        let d = tempfile::tempdir().unwrap();
+        let outro = d.path().join("ignis-instalado");
+        let arquivo = outro.join("modelos").join("qwen3.gguf");
+        gguf(&arquivo);
+        let sha = "e".repeat(64);
+        let mut im = crate::models::InstalledModel::from_file(
+            "qwen3-0.6b".into(),
+            Some("Qwen3 0.6B".into()),
+            arquivo.clone(),
+            crate::models::Origem::Catalogo { id: "qwen3-0.6b".into() },
+            Some(sha.clone()),
+        )
+        .unwrap();
+        im.instalado_em = 1;
+        let mut sumido = im.clone();
+        sumido.id = "sumido".into();
+        sumido.arquivo = outro.join("modelos").join("nao-existe.gguf");
+        std::fs::write(outro.join("modelos.json"), serde_json::to_vec(&vec![im, sumido]).unwrap()).unwrap();
+        let antes = std::fs::read(outro.join("modelos.json")).unwrap();
+
+        let l = ggufs_ignis(std::slice::from_ref(&outro));
+        assert_eq!(l.len(), 1, "o arquivo que sumiu não aparece");
+        assert_eq!((l[0].0.fonte, l[0].0.nome.as_str(), &l[0].0.caminho), (Fonte::Ignis, "Qwen3 0.6B", &arquivo));
+        let achado = achar_no_ignis(&sha.to_uppercase(), std::slice::from_ref(&outro)).unwrap();
+        assert_eq!(achado.caminho, arquivo);
+        assert!(achar_no_ignis(&"f".repeat(64), std::slice::from_ref(&outro)).is_none());
+        assert!(ggufs_ignis(&[d.path().join("nao-existe")]).is_empty());
+        assert_eq!(std::fs::read(outro.join("modelos.json")).unwrap(), antes, "nada mudou lá");
     }
 
     #[cfg(unix)]

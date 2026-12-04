@@ -3,7 +3,8 @@
 //! - Linux: config em `~/.config/ignis`, dados em `~/.local/share/ignis`
 //! - Windows: config e dados em `%APPDATA%\ignis` e `%LOCALAPPDATA%\ignis`
 //!
-//! A variável `IGNIS_HOME` coloca tudo numa pasta só (usada nos testes).
+//! A variável `IGNIS_HOME` (ou `ignis-cli servir --pasta`) coloca tudo numa pasta só:
+//! modo portátil, testes e o Ignis embutido em outro programa.
 
 use std::path::{Path, PathBuf};
 
@@ -21,6 +22,11 @@ impl Paths {
         if let Some(home) = std::env::var_os("IGNIS_HOME") {
             return Self::under(PathBuf::from(home));
         }
+        Self::do_sistema()
+    }
+
+    /// Pastas do Ignis instalado normalmente (ignora `IGNIS_HOME`).
+    pub fn do_sistema() -> Self {
         let config_dir = dirs::config_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_ID);
         let data_dir = dirs::data_local_dir().unwrap_or_else(|| PathBuf::from(".")).join(APP_ID);
         Self { config_dir, data_dir }

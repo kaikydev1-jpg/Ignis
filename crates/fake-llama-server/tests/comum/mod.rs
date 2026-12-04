@@ -90,6 +90,10 @@ pub struct Opcoes {
     pub catalog: Option<Catalog>,
     /// Tipo de instalação simulado (padrão: manual, como rodando do código).
     pub instalacao: Option<ignis_core::atualizador::Instalacao>,
+    /// Embutido em outro programa (OpenMesh).
+    pub embutido: bool,
+    /// Senha da API (`Authorization: Bearer`).
+    pub token: Option<String>,
 }
 
 impl Default for Opcoes {
@@ -100,6 +104,8 @@ impl Default for Opcoes {
             tick_ms: 200,
             catalog: None,
             instalacao: None,
+            embutido: false,
+            token: None,
         }
     }
 }
@@ -145,6 +151,9 @@ pub fn ambiente_com(op: Opcoes, pastas_locais: Option<PastasLocais>) -> Ambiente
             pastas_locais,
             audio_manifest_override: Some(manifesto_audio_simulado()),
             instalacao_override: Some(op.instalacao.unwrap_or(ignis_core::atualizador::Instalacao::Manual)),
+            embutido: op.embutido,
+            porta_fixa: None,
+            token: op.token.clone(),
         },
     );
     Ambiente { dir, motor, paths }
@@ -239,6 +248,8 @@ pub fn catalogo_com(itens: &[(&str, &str, &str, &str, u64, bool)]) -> Catalog {
                 uso: "Teste".into(),
                 arquitetura: Arquitetura { camadas: 28, cabecas_kv: 8, dim_k: 64, dim_v: 64, embd: 1024, contexto_max: 4096 },
                 modelo_de_teste: *teste,
+                uso_comercial: Some("sim".into()),
+                mmproj: None,
                 // nunca baixa de verdade nos testes
                 url: Some("http://127.0.0.1:9/nao-existe".into()),
             })
@@ -248,11 +259,16 @@ pub fn catalogo_com(itens: &[(&str, &str, &str, &str, u64, bool)]) -> Catalog {
 
 /// Manifesto de voz e transcrição para os testes (motores Vulkan e processador deste sistema).
 pub fn manifesto_audio_simulado() -> ignis_core::audio::ManifestoAudio {
-    use ignis_core::audio::{Familia, ManifestoAudio, ModeloAudio, MotorAudio};
+    use ignis_core::audio::{ArquivoModelo, Familia, ManifestoAudio, ModeloAudio, MotorAudio};
     let so = current_os().to_string();
     let exe = |n: &str| if cfg!(windows) { format!("{n}.exe") } else { n.to_string() };
     let mut motores = Vec::new();
-    for (fam, chave, servidor) in [(Familia::Voz, "voz", "tts-server"), (Familia::Transcricao, "transcricao", "whisper-server")] {
+    for (fam, chave, servidor) in [
+        (Familia::Voz, "voz", "tts-server"),
+        (Familia::Transcricao, "transcricao", "whisper-server"),
+        (Familia::VozComercial, "voz-comercial", "tts-server"),
+        (Familia::Imagem, "imagem", "sd-server"),
+    ] {
         for backend in [Backend::Vulkan, Backend::Cpu] {
             let b = if backend == Backend::Cpu { "cpu" } else { "vulkan" };
             motores.push(MotorAudio {
@@ -272,7 +288,10 @@ pub fn manifesto_audio_simulado() -> ignis_core::audio::ManifestoAudio {
         perfis: vec!["placa-grande".into(), "placa".into(), "placa-pequena".into(), "processador".into()],
         repo: "teste/teste".into(),
         revisao: "c".repeat(40),
-        arquivos: arquivos.iter().map(|n| AssetFile { nome: (*n).into(), sha256: "d".repeat(64), tamanho: 4 }).collect(),
+        arquivos: arquivos
+            .iter()
+            .map(|n| ArquivoModelo { nome: (*n).into(), sha256: "d".repeat(64), tamanho: 4, repo: None, revisao: None, caminho: None })
+            .collect(),
         licenca: "MIT".into(),
         licenca_url: "https://exemplo.invalid".into(),
         uso_comercial: true,
@@ -284,8 +303,14 @@ pub fn manifesto_audio_simulado() -> ignis_core::audio::ManifestoAudio {
         url_base: "http://127.0.0.1:9/nao-existe/".into(),
         motores,
         modelos: vec![
-            modelo("voz-teste", Familia::Voz, &["base.gguf", "tok.gguf"]),
+            ModeloAudio {
+                licenca: "CC BY-NC 4.0 (uso não comercial)".into(),
+                uso_comercial: false,
+                ..modelo("voz-teste", Familia::Voz, &["base.gguf", "tok.gguf"])
+            },
             modelo("whisper-teste", Familia::Transcricao, &["ggml.bin"]),
+            modelo("chatterbox-teste", Familia::VozComercial, &["mtl.gguf", "codec.gguf"]),
+            modelo("imagem-teste", Familia::Imagem, &["difusao.gguf", "texto.gguf", "vae.safetensors"]),
         ],
     }
 }
