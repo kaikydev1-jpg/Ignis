@@ -439,14 +439,7 @@ pub fn find_system_lib(name: &str, ldconfig_cache: Option<&str>) -> bool {
     if let Some(ld) = std::env::var_os("LD_LIBRARY_PATH") {
         dirs.extend(std::env::split_paths(&ld));
     }
-    for d in [
-        "/usr/lib64",
-        "/usr/lib",
-        "/lib64",
-        "/usr/local/lib",
-        "/opt/rocm/lib",
-        "/opt/rocm/lib64",
-    ] {
+    for d in ["/usr/lib64", "/usr/lib", "/lib64", "/usr/local/lib", "/opt/rocm/lib", "/opt/rocm/lib64"] {
         dirs.push(d.into());
     }
     let multiarch = format!("{}-linux-gnu", std::env::consts::ARCH);
