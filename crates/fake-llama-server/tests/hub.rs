@@ -200,7 +200,7 @@ async fn qualquer_modelo_do_hugging_face() {
 
     // Ao embutir o Ignis, o aplicativo hospedeiro guarda o segredo no seu próprio cofre.
     let dados_externos = tempfile::tempdir().unwrap();
-    let paths = ignis_core::paths::Paths::under(dados_externos.path().to_path_buf());
+    let paths = ignis_core::paths::Paths::under(dados_externos.path());
     let token_file = ignis_core::hub::token_path(&paths.config_dir);
     let embutido = ignis_core::service::Motor::new(
         paths,
