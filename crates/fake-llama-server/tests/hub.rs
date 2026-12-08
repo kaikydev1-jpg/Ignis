@@ -196,4 +196,21 @@ async fn qualquer_modelo_do_hugging_face() {
     // remover a conta
     let conta = m.set_hf_token("").await.unwrap();
     assert_eq!(conta["configurado"], json!(false));
+    assert!(m.restore_hf_token("hf_bom").is_err());
+
+    // Ao embutir o Ignis, o aplicativo hospedeiro guarda o segredo no seu próprio cofre.
+    let dados_externos = tempfile::tempdir().unwrap();
+    let paths = ignis_core::paths::Paths::under(dados_externos.path().to_path_buf());
+    let token_file = ignis_core::hub::token_path(&paths.config_dir);
+    let embutido = ignis_core::service::Motor::new(
+        paths,
+        ignis_core::service::MotorOptions { embutido: true, token: Some("senha-do-hospedeiro".into()), ..Default::default() },
+    );
+    assert_eq!(embutido.set_hf_token("hf_bom").await.unwrap()["nome"], "pessoa-teste");
+    assert_eq!(embutido.hf_conta()["somente_memoria"], true);
+    assert!(!token_file.exists());
+    assert_eq!(embutido.set_hf_token("").await.unwrap()["configurado"], false);
+    assert_eq!(embutido.restore_hf_token("hf_bom").unwrap()["configurado"], true);
+    assert_eq!(embutido.hf_token().as_deref(), Some("hf_bom"));
+    assert!(!token_file.exists());
 }

@@ -1288,10 +1288,13 @@ async fn hf_conta(State(m): M) -> Response {
 #[derive(Deserialize)]
 struct TokenBody {
     token: String,
+    #[serde(default)]
+    restaurar: bool,
 }
 
 async fn hf_conta_salvar(State(m): M, Json(b): Json<TokenBody>) -> Response {
-    match m.set_hf_token(&b.token).await {
+    let resultado = if b.restaurar { m.restore_hf_token(&b.token) } else { m.set_hf_token(&b.token).await };
+    match resultado {
         Ok(v) => ok(v),
         Err(e) => e.into_response(),
     }

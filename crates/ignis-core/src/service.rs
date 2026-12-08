@@ -495,7 +495,7 @@ impl Motor {
             background: AtomicBool::new(false),
             bench_running: AtomicBool::new(false),
             auto_teste: opts.auto_teste,
-            hf_token: RwLock::new(crate::hub::load_token(&paths.config_dir)),
+            hf_token: RwLock::new(if opts.embutido { None } else { crate::hub::load_token(&paths.config_dir) }),
             hf_nome: RwLock::new(None),
             embutido: opts.embutido,
             porta_fixa: opts.porta_fixa,
@@ -1823,24 +1823,44 @@ impl Motor {
     }
 
     pub fn hf_conta(&self) -> Value {
-        json!({"configurado": self.hf_token().is_some(), "nome": *self.hf_nome.read().unwrap()})
+        json!({
+            "configurado": self.hf_token().is_some(),
+            "nome": *self.hf_nome.read().unwrap(),
+            "somente_memoria": self.embutido,
+        })
     }
 
     /// Salva (ou remove, com texto vazio) o token da pessoa, conferindo antes.
     pub async fn set_hf_token(&self, token: &str) -> Result<Value, MotorError> {
         let t = token.trim();
         if t.is_empty() {
-            crate::hub::save_token(&self.paths.config_dir, None).map_err(|e| MotorError::Falhou(e.to_string()))?;
+            if !self.embutido {
+                crate::hub::save_token(&self.paths.config_dir, None).map_err(|e| MotorError::Falhou(e.to_string()))?;
+            }
             *self.hf_token.write().unwrap() = None;
             *self.hf_nome.write().unwrap() = None;
             self.bump();
             return Ok(self.hf_conta());
         }
         let nome = crate::hub::whoami(&self.http, t).await.map_err(|e| MotorError::Invalido(e.to_string()))?;
-        crate::hub::save_token(&self.paths.config_dir, Some(t)).map_err(|e| MotorError::Falhou(e.to_string()))?;
+        if !self.embutido {
+            crate::hub::save_token(&self.paths.config_dir, Some(t)).map_err(|e| MotorError::Falhou(e.to_string()))?;
+        }
         *self.hf_token.write().unwrap() = Some(t.to_string());
         *self.hf_nome.write().unwrap() = Some(nome.clone());
         self.aviso("info", format!("Conta do Hugging Face conectada ({nome})."));
+        Ok(self.hf_conta())
+    }
+
+    /// O aplicativo hospedeiro já validou este token e o recuperou do próprio cofre.
+    pub fn restore_hf_token(&self, token: &str) -> Result<Value, MotorError> {
+        let token = token.trim();
+        if !self.embutido || self.token.is_none() || token.is_empty() {
+            return Err(MotorError::Invalido("Restauração exige o Ignis embutido com autenticação.".into()));
+        }
+        *self.hf_token.write().unwrap() = Some(token.to_string());
+        *self.hf_nome.write().unwrap() = None;
+        self.bump();
         Ok(self.hf_conta())
     }
 
