@@ -348,6 +348,7 @@ async fn start_once(spec: &LaunchSpec, client: &reqwest::Client, timeout: Durati
     attach_to_job(&child);
     let log: LogBuf = Arc::new(Mutex::new(VecDeque::new()));
     let marcas: LogBuf = Arc::new(Mutex::new(VecDeque::new()));
+    let mut leitores = Vec::with_capacity(2);
     for stream in [
         child.stdout.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
         child.stderr.take().map(|s| Box::new(s) as Box<dyn tokio::io::AsyncRead + Unpin + Send>),
@@ -357,7 +358,7 @@ async fn start_once(spec: &LaunchSpec, client: &reqwest::Client, timeout: Durati
     {
         let log = log.clone();
         let marcas = marcas.clone();
-        tokio::spawn(async move {
+        leitores.push(tokio::spawn(async move {
             let mut lines = BufReader::new(stream).lines();
             while let Ok(Some(line)) = lines.next_line().await {
                 tracing::debug!(target: "llama", "{line}");
@@ -366,14 +367,15 @@ async fn start_once(spec: &LaunchSpec, client: &reqwest::Client, timeout: Durati
                 }
                 push_log(&log, line);
             }
-        });
+        }));
     }
     let base_url = format!("http://127.0.0.1:{porta}");
     let started = Instant::now();
     loop {
         if let Ok(Some(status)) = child.try_wait() {
-            // dá um instante para o log terminar de chegar
-            tokio::time::sleep(Duration::from_millis(150)).await;
+            // Espera o fim de stdout/stderr para classificar a falha. Um
+            // processo descendente pode manter os descritores abertos.
+            let _ = tokio::time::timeout(Duration::from_millis(150), futures_util::future::join_all(leitores)).await;
             let l = tail(&log, 80);
             return Err(StartError::Exited { motivo: classify_failure(&l, status.code()), log: l });
         }
@@ -391,7 +393,10 @@ async fn start_once(spec: &LaunchSpec, client: &reqwest::Client, timeout: Durati
                 return Ok(Server { child, porta, base_url, spec: spec.clone(), iniciado: Instant::now(), log, marcas });
             }
         }
-        tokio::time::sleep(Duration::from_millis(200)).await;
+        // Modelos pequenos e tentativas de fallback podem terminar em menos
+        // de 200 ms. Em cargas demoradas mantemos a frequência original.
+        let intervalo = if started.elapsed() < Duration::from_secs(2) { 50 } else { 200 };
+        tokio::time::sleep(Duration::from_millis(intervalo)).await;
     }
 }
 

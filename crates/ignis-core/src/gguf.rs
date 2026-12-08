@@ -75,6 +75,15 @@ impl<T: Read> R<T> {
         Ok(u64::from_le_bytes(b))
     }
     fn skip(&mut self, n: u64) -> Result<(), GgufError> {
+        // Os tokens e merges do vocabulário costumam ter poucos bytes. Evita
+        // montar um leitor limitado e chamar io::copy para cada um deles.
+        let mut curto = [0u8; 64];
+        if n <= curto.len() as u64 {
+            return self.inner.read_exact(&mut curto[..n as usize]).map_err(|e| match e.kind() {
+                std::io::ErrorKind::UnexpectedEof => GgufError::Corrupt("fim inesperado"),
+                _ => GgufError::Io(e),
+            });
+        }
         let copied = std::io::copy(&mut (&mut self.inner).take(n), &mut std::io::sink())?;
         if copied != n {
             return Err(GgufError::Corrupt("fim inesperado"));

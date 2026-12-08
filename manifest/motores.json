@@ -254,6 +254,60 @@
       "libs_do_sistema": [
         "nvcuda.dll"
       ]
+    },
+    {
+      "id": "linux-cpu-arm64",
+      "so": "linux",
+      "arq": "aarch64",
+      "backend": "cpu",
+      "arquivos": [
+        {
+          "nome": "llama-b12271-bin-ubuntu-arm64.tar.gz",
+          "sha256": "a30c7f0d1d32f80625673d1b33aecc3bcb055b8719f8c676fc1cae9a385d94f0",
+          "tamanho": 18924367
+        }
+      ]
+    },
+    {
+      "id": "linux-vulkan-arm64",
+      "so": "linux",
+      "arq": "aarch64",
+      "backend": "vulkan",
+      "arquivos": [
+        {
+          "nome": "llama-b12271-bin-ubuntu-vulkan-arm64.tar.gz",
+          "sha256": "6ce192a1ddf3de8255bdac6ee2faf9befb3a0a968435cda1c908a321f9b7a0d8",
+          "tamanho": 29380134
+        }
+      ],
+      "libs_do_sistema": [
+        "libvulkan.so.1"
+      ],
+      "dica_falta": "Falta o Vulkan do sistema (Mesa).",
+      "pacotes": "vulkan"
+    },
+    {
+      "id": "linux-cuda-13-arm64",
+      "so": "linux",
+      "arq": "aarch64",
+      "backend": "cuda",
+      "arquivos": [
+        {
+          "nome": "llama-b12271-bin-ubuntu-cuda-13.5-arm64.tar.gz",
+          "sha256": "caca3b8675b326372c7a733a864f028f6e3f68279aa3b06b44d7b7ebcc0552c9",
+          "tamanho": 164942661
+        },
+        {
+          "nome": "cudart-llama-b12271-bin-ubuntu-cuda-13.5-arm64.tar.gz",
+          "sha256": "232070a103f78282a3d749b22e45e706f101fec59fa93bd13906a5762599f344",
+          "tamanho": 559874458
+        }
+      ],
+      "driver_minimo": "580.00",
+      "dica_falta": "Atualize o driver da NVIDIA para a versão 580 ou mais nova.",
+      "libs_do_sistema": [
+        "libcuda.so.1"
+      ]
     }
   ]
 }

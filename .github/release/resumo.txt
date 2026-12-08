@@ -1,1 +1,1 @@
-Ignis por dentro de outros programas (OpenMesh), "somente uso comercial" e memória e processador ao vivo.
+Leitura de modelos GGUF mais rápida, painel mais responsivo e CLI para servidores Linux ARM64.

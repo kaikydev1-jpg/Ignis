@@ -103,6 +103,24 @@ jobs:
           path: ignis-cli-linux-x64.tar.gz
           retention-days: 90
 
+  cli-linux-arm64:
+    name: CLI Linux ARM64
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Gerar CLI nativa
+        run: |
+          cargo build --locked --release -p ignis-cli
+          tar czf ignis-cli-linux-arm64.tar.gz -C target/release ignis-cli
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ignis-cli-linux-arm64
+          path: ignis-cli-linux-arm64.tar.gz
+          retention-days: 90
+
   rpm-fedora:
     name: Fedora 44 (RPM)
     runs-on: ubuntu-24.04
@@ -174,7 +192,7 @@ jobs:
   publicar:
     name: Versão oficial (só a pedido)
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.publicar != 'nao'
-    needs: [windows, linux, rpm-fedora, flatpak, manifesto]
+    needs: [windows, linux, cli-linux-arm64, rpm-fedora, flatpak, manifesto]
     runs-on: ubuntu-24.04
     permissions:
       contents: write
@@ -201,6 +219,7 @@ jobs:
           # ignis-cli sozinho (Ignis embutido em outro programa, ex.: OpenMesh)
           um 'ignis-cli-windows-x64.zip'  ignis-cli-windows-x64.zip
           um 'ignis-cli-linux-x64.tar.gz' ignis-cli-linux-x64.tar.gz
+          um 'ignis-cli-linux-arm64.tar.gz' ignis-cli-linux-arm64.tar.gz
           # Matsu OS: o mesmo Flatpak, já reconhece o sistema e abre com o visual dele
           cp release/Ignis-Flatpak.flatpak release/Ignis-Matsu-OS.flatpak
           # instalador pelo terminal (descobre o sistema e baixa a versão certa)

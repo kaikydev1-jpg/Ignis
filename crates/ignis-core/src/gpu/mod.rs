@@ -273,8 +273,8 @@ fn merge_nvidia(gpus: &mut Vec<Gpu>, n: &NvidiaGpu, index: usize) {
     };
     g.add_source("nvidia-smi");
     g.nome = n.nome.clone();
-    g.vram_total_mb = Some(n.vram_total_mb);
-    g.vram_livre_mb = Some(n.vram_livre_mb);
+    g.vram_total_mb = n.vram_total_mb.or(g.vram_total_mb);
+    g.vram_livre_mb = n.vram_livre_mb.or(g.vram_livre_mb);
     g.versao_driver = Some(n.driver.clone());
     if g.pci_dispositivo.is_none() {
         g.pci_dispositivo = n.device_id;
@@ -442,17 +442,18 @@ pub fn find_system_lib(name: &str, ldconfig_cache: Option<&str>) -> bool {
     for d in [
         "/usr/lib64",
         "/usr/lib",
-        "/usr/lib/x86_64-linux-gnu",
         "/lib64",
-        "/lib/x86_64-linux-gnu",
         "/usr/local/lib",
         "/opt/rocm/lib",
         "/opt/rocm/lib64",
-        // Flatpak: extensões GL do runtime
-        "/usr/lib/x86_64-linux-gnu/GL/default/lib",
     ] {
         dirs.push(d.into());
     }
+    let multiarch = format!("{}-linux-gnu", std::env::consts::ARCH);
+    dirs.push(Path::new("/lib").join(&multiarch));
+    let libdir = Path::new("/usr/lib").join(multiarch);
+    dirs.push(libdir.join("GL/default/lib"));
+    dirs.push(libdir);
     if dirs.iter().any(|d| d.join(name).exists()) {
         return true;
     }
@@ -502,7 +503,7 @@ pub async fn detect(libs_to_probe: &[String]) -> Detection {
     if cfg!(windows) {
         raw.dxgi = tokio::task::spawn_blocking(windows::enumerate).await.unwrap_or_default();
     }
-    let (vk, rocm, nv) = tokio::join!(
+    let (vk, rocm, nv, ldcache) = tokio::join!(
         run_tool("vulkaninfo", &["--summary"], t),
         async {
             if cfg!(target_os = "linux") {
@@ -512,6 +513,15 @@ pub async fn detect(libs_to_probe: &[String]) -> Detection {
             }
         },
         run_tool("nvidia-smi", parse::NVIDIA_SMI_ARGS, t),
+        async {
+            if !cfg!(target_os = "linux") {
+                return None;
+            }
+            if let Some(cache) = run_tool("ldconfig", &["-p"], t).await {
+                return Some(cache);
+            }
+            run_tool("/sbin/ldconfig", &["-p"], t).await
+        },
     );
     if vk.is_some() {
         ferramentas.push("vulkaninfo".to_string());
@@ -526,11 +536,6 @@ pub async fn detect(libs_to_probe: &[String]) -> Detection {
     raw.rocminfo = rocm;
     raw.nvidia_smi = nv;
 
-    let ldcache = if cfg!(target_os = "linux") {
-        run_tool("ldconfig", &["-p"], t).await.or(run_tool("/sbin/ldconfig", &["-p"], t).await)
-    } else {
-        None
-    };
     let libs = libs_to_probe.iter().map(|l| (l.clone(), find_system_lib(l, ldcache.as_deref()))).collect();
     let kfd_acessivel = cfg!(target_os = "linux") && std::fs::OpenOptions::new().read(true).write(true).open("/dev/kfd").is_ok();
     let (ram_total_mb, ram_livre_mb) = crate::util::system_memory_mb();

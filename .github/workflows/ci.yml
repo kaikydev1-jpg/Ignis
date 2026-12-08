@@ -29,6 +29,10 @@ jobs:
             os: ubuntu-24.04
             pacote: llama-b12271-bin-ubuntu-x64.tar.gz
             pacote_sha256: bc5b68b34bbca5b0c4d17cf162f3d699ee278e275f1afb2b09c9e0cefe41239f
+          - nome: Linux ARM64
+            os: ubuntu-24.04-arm
+            pacote: llama-b12271-bin-ubuntu-arm64.tar.gz
+            pacote_sha256: a30c7f0d1d32f80625673d1b33aecc3bcb055b8719f8c676fc1cae9a385d94f0
           - nome: Windows
             os: windows-latest
             pacote: llama-b12271-bin-win-cpu-x64.zip
@@ -41,7 +45,7 @@ jobs:
           components: rustfmt, clippy
 
       - name: Dependências do sistema (Linux)
-        if: runner.os == 'Linux'
+        if: runner.os == 'Linux' && runner.arch != 'ARM64'
         timeout-minutes: 30
         run: |
           ./scripts/apt-instalar.sh libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev
@@ -57,6 +61,7 @@ jobs:
         run: cargo fmt --all -- --check
 
       - name: Clippy
+        if: runner.arch != 'ARM64'
         run: cargo clippy --workspace --all-targets -- -D warnings
 
       - name: Cache do motor oficial e do modelo de teste
@@ -75,7 +80,17 @@ jobs:
           echo "${{ matrix.pacote_sha256 }}  ${{ matrix.pacote }}" | sha256sum -c -
           echo "${MODELO_SHA256}  modelo.gguf" | sha256sum -c -
 
+      - name: Testar a CLI e o modelo oficial na CPU ARM64
+        if: runner.arch == 'ARM64'
+        env:
+          IGNIS_TEST_ENGINE_ARCHIVE: ${{ github.workspace }}/testes-dados/${{ matrix.pacote }}
+          IGNIS_TEST_MODEL: ${{ github.workspace }}/testes-dados/modelo.gguf
+        run: |
+          cargo test --locked -p ignis-cli
+          cargo test --locked -p fake-llama-server --test integracao_real llama_server_oficial_de_ponta_a_ponta -- --nocapture
+
       - name: Testes (unidades, placa simulada e llama-server oficial)
+        if: runner.arch != 'ARM64'
         shell: bash
         env:
           IGNIS_TEST_ENGINE_ARCHIVE: ${{ github.workspace }}/testes-dados/${{ matrix.pacote }}

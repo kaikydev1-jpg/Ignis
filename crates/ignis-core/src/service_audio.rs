@@ -152,6 +152,14 @@ impl Motor {
         if self.detection().is_none() {
             return Err(MotorError::Ocupado("Ainda estou conhecendo a placa; tente de novo em instantes.".into()));
         }
+        if let Some(f) = familias.iter().find(|f| self.audio_candidatos(**f).is_empty()) {
+            return Err(MotorError::AudioNaoPreparado(format!(
+                "Ainda não há pacote de {} para {} {}.",
+                f.nome(),
+                current_os(),
+                std::env::consts::ARCH
+            )));
+        }
         // "somente uso comercial": não baixa o que depois seria recusado
         if self.settings().somente_uso_comercial {
             for f in &familias {

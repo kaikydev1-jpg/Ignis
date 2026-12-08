@@ -106,9 +106,16 @@ pub struct MotorAudio {
     pub id: String,
     pub familia: Familia,
     pub so: String,
+    /// Os pacotes das primeiras versões do manifesto são todos x86_64.
+    #[serde(default = "arq_inicial")]
+    pub arq: String,
     pub backend: Backend,
     pub executavel: String,
     pub arquivo: AssetFile,
+}
+
+fn arq_inicial() -> String {
+    "x86_64".into()
 }
 
 /// Um modelo (uma ou mais arquivos do Hugging Face, revisão fixada).
@@ -231,6 +238,7 @@ pub fn candidatos<'a>(m: &'a ManifestoAudio, fam: Familia, so: &str, placa_com_v
     let mut v: Vec<&MotorAudio> = m
         .motores
         .iter()
+        .filter(|x| x.arq == std::env::consts::ARCH)
         .filter(|x| x.familia == fam && x.so == so && (x.backend == Backend::Cpu || (placa_com_vulkan && x.backend == Backend::Vulkan)))
         .collect();
     v.sort_by_key(|x| if x.backend == Backend::Cpu { 1 } else { 0 });

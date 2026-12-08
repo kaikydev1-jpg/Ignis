@@ -58,6 +58,13 @@ Não instala nada e não precisa de libfuse2. Também dá para usar o Flatpak.
 Fechar a janela deixa o Ignis perto do relógio. Para encerrar, use **Sair** no menu do ícone.
 
 ## Novo nesta versão
+
+- O Ignis lê os metadados dos modelos GGUF mais rapidamente ao importar um arquivo ou examinar seu vocabulário.
+- O painel busca em paralelo os dados dos motores e dos modelos. Mudanças de tela e ações durante uma atualização pedem uma nova leitura assim que a atual termina.
+- O supervisor identifica mais cedo os motores que ficam prontos rapidamente ou que encerram durante o carregamento.
+- A CLI para Linux ARM64 vem em `ignis-cli-linux-arm64.tar.gz`. Para conversa e embeddings, o manifesto inclui os pacotes oficiais de CPU, Vulkan e CUDA 13.5 para essa arquitetura. Os motores locais de voz, transcrição e imagem desta versão têm pacotes x86_64. A validação em hardware DGX Spark está pendente.
+
+## Novidades da versão 0.5.0
 - **O Ignis por dentro de outros programas** (pedido do OpenMesh): `ignis-cli servir --embutido --pasta <dir> --porta 0` roda o Ignis sem janela nem bandeja, com pasta própria, porta livre avisada numa linha JSON, senha opcional (`IGNIS_TOKEN`) e saída sozinha quando o programa que o abriu fecha. O `ignis-cli` agora vem sozinho em cada versão (`ignis-cli-linux-x64.tar.gz` e `ignis-cli-windows-x64.zip`).
 - **Sem baixar duas vezes:** o Ignis embutido enxerga os modelos do Ignis instalado (pacote ou Flatpak) e usa o mesmo arquivo, sem mexer em nada lá.
 - **Somente uso comercial:** com `somente_uso_comercial: true` em `/motor/config`, o Ignis recusa modelos cuja licença proíbe venda (erro `licenca_nao_comercial`). A lista de vozes também diz a licença de cada modelo de voz.

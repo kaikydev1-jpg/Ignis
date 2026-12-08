@@ -137,8 +137,8 @@ pub fn parse_rocminfo(text: &str) -> Vec<RocmAgent> {
 #[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
 pub struct NvidiaGpu {
     pub nome: String,
-    pub vram_total_mb: u64,
-    pub vram_livre_mb: u64,
+    pub vram_total_mb: Option<u64>,
+    pub vram_livre_mb: Option<u64>,
     pub driver: String,
     pub device_id: Option<u16>,
 }
@@ -161,13 +161,17 @@ pub fn parse_nvidia_smi(text: &str) -> Vec<NvidiaGpu> {
         }
         // rsplitn devolve ao contrário
         let (pci, driver, free, total, name) = (parts[0], parts[1], parts[2], parts[3], parts[4]);
-        let Ok(total) = total.parse::<u64>() else { continue };
+        // Com memória unificada o driver pode devolver N/A para a VRAM. A
+        // placa, o PCI e a versão do driver continuam úteis para escolher CUDA.
+        if name.is_empty() || !driver.starts_with(|c: char| c.is_ascii_digit()) {
+            continue;
+        }
         // pci.device_id = 0xDDDDVVVV (dispositivo nos 16 bits altos)
         let device_id = parse_hex_u32(pci).map(|v| (v >> 16) as u16);
         out.push(NvidiaGpu {
             nome: name.to_string(),
-            vram_total_mb: total,
-            vram_livre_mb: free.parse().unwrap_or(0),
+            vram_total_mb: total.parse().ok(),
+            vram_livre_mb: free.parse().ok(),
             driver: driver.to_string(),
             device_id,
         });

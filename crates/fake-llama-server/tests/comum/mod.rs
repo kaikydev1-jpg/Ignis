@@ -275,6 +275,7 @@ pub fn manifesto_audio_simulado() -> ignis_core::audio::ManifestoAudio {
                 id: format!("{chave}-{so}-{b}"),
                 familia: fam,
                 so: so.clone(),
+                arq: std::env::consts::ARCH.into(),
                 backend,
                 executavel: exe(servidor),
                 arquivo: AssetFile { nome: format!("{chave}-{b}.zip"), sha256: "b".repeat(64), tamanho: 10 },

@@ -855,6 +855,7 @@ function renderVoz() {
     let sit;
     if (x.rodando) sit = `<span class="etiqueta ok">Na memória: ${esc(x.rodando.backend === "cpu" ? "processador" : "placa (" + x.rodando.motor_nome + ")")}</span>`;
     else if (x.preparado) sit = '<span class="etiqueta ok">Pronta</span>';
+    else if (!x.motores.length) sit = '<span class="etiqueta">Sem motor para esta plataforma</span>';
     else if (baixando.length) sit = '<span class="etiqueta brasa">Baixando…</span>';
     else if (opcional && m) sit = `<button class="botao" data-acao="audio-preparar" data-familia="${f}">Preparar (${tamanho(x.falta_baixar)})</button>`;
     else sit = `<span class="etiqueta">Falta baixar ${tamanho(x.falta_baixar)}</span>`;
@@ -870,7 +871,7 @@ function renderVoz() {
   }
   pinta($("voz-estado"), linhas.join(""));
   const tudo = p.voz.preparado && p.transcricao.preparado;
-  $("btn-voz-preparar").hidden = tudo;
+  $("btn-voz-preparar").hidden = tudo || !p.voz.motores.length || !p.transcricao.motores.length;
   $("btn-voz-preparar").disabled = baixando.length > 0;
   const total = (p.voz.preparado ? 0 : p.voz.falta_baixar) + (p.transcricao.preparado ? 0 : p.transcricao.falta_baixar);
   $("btn-voz-preparar").textContent = total ? `Preparar voz e transcrição (${tamanho(total)})` : "Preparar voz e transcrição";
@@ -936,20 +937,29 @@ $("btn-clonar").addEventListener("click", (e) => acao(e.target, async () => {
 
 // ---------- ciclo ----------
 let ocupado = false;
+let atualizacaoPendente = false;
 let ultimoModelos = 0;
 async function atualizar(forcar) {
-  if (ocupado) return;
+  if (ocupado) {
+    if (forcar) atualizacaoPendente = true;
+    return;
+  }
   ocupado = true;
   try {
     estado = await api("GET", "/motor/estado");
     renderRodape();
     const agora = Date.now();
     const precisaMotores = secao === "placa" || secao === "motor" || (estado.precisa_preparar && !guiaOculto());
-    if (precisaMotores && (forcar || agora - motoresEm > 4000)) { motores = await api("GET", "/motor/motores"); motoresEm = agora; }
+    const atualizarMotores = precisaMotores && (forcar || agora - motoresEm > 4000);
     const baixando = estado.tarefas.some((t) => t.estado === "andamento");
-    if (!modelos || secao === "modelos" || secao === "status" || forcar || (baixando && agora - ultimoModelos > 2000)) {
-      if (forcar || agora - ultimoModelos > 1500) { modelos = await api("GET", "/motor/modelos"); ultimoModelos = agora; }
-    }
+    const precisaModelos = !modelos || secao === "modelos" || secao === "status" || forcar || (baixando && agora - ultimoModelos > 2000);
+    const atualizarModelos = precisaModelos && (forcar || agora - ultimoModelos > 1500);
+    const [novosMotores, novosModelos] = await Promise.all([
+      atualizarMotores ? api("GET", "/motor/motores") : null,
+      atualizarModelos ? api("GET", "/motor/modelos") : null,
+    ]);
+    if (atualizarMotores) { motores = novosMotores; motoresEm = agora; }
+    if (atualizarModelos) { modelos = novosModelos; ultimoModelos = agora; }
     renderGuia();
     renderFaixaAtt();
     if (secao === "voz") { await carregarPlanoAudio(forcar); renderVoz(); }
@@ -962,6 +972,10 @@ async function atualizar(forcar) {
     $("rodape-ponto").className = "ponto erro";
   } finally {
     ocupado = false;
+    if (atualizacaoPendente) {
+      atualizacaoPendente = false;
+      void atualizar(true);
+    }
   }
 }
 // só atualiza com a janela visível
