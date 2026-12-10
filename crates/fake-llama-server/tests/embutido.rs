@@ -209,3 +209,62 @@ async fn modelos_do_ignis_instalado_nao_sao_baixados_de_novo() {
     m.remove_model("qwen3-0.6b").await.unwrap();
     assert!(arquivo.is_file(), "remover do embutido não apaga o do Ignis instalado");
 }
+
+/// Pedido do OpenMesh: mensagens do Ignis em inglês (cabeçalho por pedido ou `idioma` na
+/// configuração), sem mexer na resposta do modelo.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn mensagens_em_ingles() {
+    let amb = ambiente(Opcoes::default());
+    let m = &amb.motor;
+    m.start_background();
+    m.detect_now().await;
+    let id = m.import_file(&modelo_com_licenca(amb.dir.path(), "livre", "apache-2.0")).unwrap();
+    let base = subir_api(m).await;
+    let c = cliente();
+    let conversar = |modelo: &str, idioma: Option<&str>| {
+        let r = c
+            .post(format!("{base}/v1/chat/completions"))
+            .json(&json!({"model": modelo, "messages": [{"role": "user", "content": "oi"}], "max_tokens": 4}));
+        match idioma {
+            Some(i) => r.header("x-ignis-idioma", i),
+            None => r,
+        }
+    };
+    let erro = |v: &Value| (v["error"]["message"].as_str().unwrap().to_string(), v["erro"].as_str().unwrap().to_string());
+
+    // padrão: português
+    let v: Value = conversar("nao-existe", None).send().await.unwrap().json().await.unwrap();
+    assert!(erro(&v).0.starts_with("O modelo \"nao-existe\" não está instalado"), "{v}");
+    let pt: Value = conversar(&id, None).send().await.unwrap().json().await.unwrap();
+
+    // inglês só neste pedido
+    let r = conversar("nao-existe", Some("en")).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 404);
+    let v: Value = r.json().await.unwrap();
+    let ingles = "The model \"nao-existe\" is not installed. See the installed models at /v1/models.";
+    assert_eq!(erro(&v), (ingles.to_string(), ingles.to_string()), "{v}");
+    assert_eq!(v["error"]["code"], "model_not_found", "o código não muda");
+    let en: Value = conversar(&id, Some("en")).send().await.unwrap().json().await.unwrap();
+    assert_eq!(en["choices"][0]["message"]["content"], pt["choices"][0]["message"]["content"], "resposta do modelo intacta");
+
+    // inglês na configuração (para todos os pedidos), e o cabeçalho ainda vale mais
+    let r: Value = c.post(format!("{base}/motor/config")).json(&json!({"idioma": "en"})).send().await.unwrap().json().await.unwrap();
+    assert_eq!(r["idioma"], "en", "{r}");
+    let v: Value = conversar("nao-existe", None).send().await.unwrap().json().await.unwrap();
+    assert_eq!(erro(&v).0, ingles);
+    let v: Value = conversar("nao-existe", Some("pt-BR")).send().await.unwrap().json().await.unwrap();
+    assert!(erro(&v).0.starts_with("O modelo"), "{v}");
+    let r = c.post(format!("{base}/motor/config")).json(&json!({"idioma": "fr"})).send().await.unwrap();
+    assert_eq!(r.status().as_u16(), 400);
+    assert_eq!(r.json::<Value>().await.unwrap()["erro"], "\"idioma\" must be \"pt-BR\" or \"en\".");
+
+    // estado e erros do motor
+    c.post(format!("{base}/motor/pausar")).send().await.unwrap();
+    let st: Value = c.get(format!("{base}/motor/estado")).send().await.unwrap().json().await.unwrap();
+    assert_eq!((st["fase"].as_str(), st["fase_texto"].as_str(), st["idioma"].as_str()), (Some("pausado"), Some("Paused"), Some("en")));
+    assert!(st["avisos"].to_string().contains("Ignis paused: the model was unloaded"), "{}", st["avisos"]);
+    let v: Value = conversar(&id, None).send().await.unwrap().json().await.unwrap();
+    assert_eq!(erro(&v).0, "Ignis is paused. Click Resume on the icon near the clock.");
+    c.post(format!("{base}/motor/retomar")).send().await.unwrap();
+    m.shutdown_all().await;
+}

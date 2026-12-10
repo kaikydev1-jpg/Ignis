@@ -19,6 +19,8 @@ pub mod escolha;
 pub mod gguf;
 pub mod gpu;
 pub mod hub;
+pub mod idioma;
+pub mod idioma_en;
 pub mod janela;
 pub mod licenca;
 pub mod locais;

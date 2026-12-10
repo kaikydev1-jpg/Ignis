@@ -154,6 +154,7 @@ pub fn ambiente_com(op: Opcoes, pastas_locais: Option<PastasLocais>) -> Ambiente
             embutido: op.embutido,
             porta_fixa: None,
             token: op.token.clone(),
+            idioma_fixo: None,
         },
     );
     Ambiente { dir, motor, paths }

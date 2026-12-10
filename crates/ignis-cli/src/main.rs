@@ -8,6 +8,7 @@
 //!                           computador", e sai quando o stdin fechar (pede --pasta)
 //!   --pai PID               sai quando este processo sumir
 //!   --token SEGREDO         exige "Authorization: Bearer SEGREDO" (melhor: variável IGNIS_TOKEN)
+//!   --idioma pt-BR|en       idioma das mensagens (ou variável IGNIS_IDIOMA); padrão: o do config.json
 //! Quando a API fica pronta, imprime uma linha JSON no stdout:
 //!   {"ignis":"pronto","porta":51234,"api":1,...}
 //! ignis-cli gguf ARQUIVO    mostra os metadados de um modelo GGUF
@@ -17,12 +18,13 @@
 use std::path::{Path, PathBuf};
 
 use ignis_core::engine::{build_candidates, EngineManifest};
+use ignis_core::idioma::{traduzir, Idioma};
 use ignis_core::paths::Paths;
 use ignis_core::service::{Motor, MotorOptions};
 use serde_json::json;
 
 const AJUDA: &str = "Uso: ignis-cli <detectar|servir|gguf ARQUIVO|ollama|versao>\n\
-ignis-cli servir [--pasta DIR] [--porta N] [--embutido] [--pai PID] [--token SEGREDO]";
+ignis-cli servir [--pasta DIR] [--porta N] [--embutido] [--pai PID] [--token SEGREDO] [--idioma pt-BR|en]";
 
 #[derive(Debug, Default, PartialEq)]
 struct OpcoesServir {
@@ -31,6 +33,7 @@ struct OpcoesServir {
     embutido: bool,
     pai: Option<u32>,
     token: Option<String>,
+    idioma: Option<Idioma>,
 }
 
 /// Lê `--opcao valor` ou `--opcao=valor`.
@@ -48,12 +51,16 @@ fn ler_opcoes(args: &[String]) -> Result<OpcoesServir, String> {
             "--porta" => o.porta = Some(valor()?.parse().map_err(|_| "--porta precisa ser um número de 0 a 65535".to_string())?),
             "--pai" => o.pai = Some(valor()?.parse().map_err(|_| "--pai precisa ser o número do processo".to_string())?),
             "--token" => o.token = Some(valor()?),
+            "--idioma" => o.idioma = Some(Idioma::de_texto(&valor()?).ok_or("--idioma precisa ser pt-BR ou en")?),
             "--embutido" => o.embutido = true,
             outro => return Err(format!("opção desconhecida: {outro}")),
         }
     }
     if o.token.is_none() {
         o.token = std::env::var("IGNIS_TOKEN").ok().filter(|t| !t.is_empty());
+    }
+    if o.idioma.is_none() {
+        o.idioma = std::env::var("IGNIS_IDIOMA").ok().and_then(|i| Idioma::de_texto(&i));
     }
     if o.embutido && o.pasta.is_none() && std::env::var_os("IGNIS_HOME").is_none() {
         return Err("--embutido precisa de --pasta (para não mexer no Ignis instalado)".into());
@@ -91,10 +98,13 @@ async fn servir(o: OpcoesServir) {
         embutido: o.embutido,
         porta_fixa: o.porta,
         token: o.token.clone(),
+        idioma_fixo: o.idioma,
         extras_motor: extras,
         ..Default::default()
     };
     let motor = Motor::new(paths, opts);
+    let idioma = motor.idioma();
+    let tr = move |s: &str| traduzir(s, idioma).into_owned();
     motor.start_background();
     let m2 = motor.clone();
     let api = tokio::spawn(async move { ignis_core::api::serve(m2).await });
@@ -107,7 +117,7 @@ async fn servir(o: OpcoesServir) {
         loop {
             match m3.api_status() {
                 Ok(porta) => {
-                    eprintln!("Ignis sem janela. API em http://127.0.0.1:{porta}/v1 — Ctrl+C para sair.");
+                    eprintln!("{}", tr(&format!("Ignis sem janela. API em http://127.0.0.1:{porta}/v1 — Ctrl+C para sair.")));
                     linha(json!({
                         "ignis": "pronto", "porta": porta, "api": ignis_core::consts::API_VERSION,
                         "versao": ignis_core::consts::APP_VERSION, "pid": std::process::id(),
@@ -116,7 +126,7 @@ async fn servir(o: OpcoesServir) {
                     return;
                 }
                 Err(e) if fixa && e != "iniciando" => {
-                    linha(json!({"ignis": "erro", "mensagem": e}));
+                    linha(json!({"ignis": "erro", "mensagem": tr(&e)}));
                     let _ = erro_tx.send(());
                     return;
                 }
@@ -161,8 +171,8 @@ async fn servir(o: OpcoesServir) {
     tokio::select! {
         _ = tokio::signal::ctrl_c() => {}
         _ = sigterm() => {}
-        _ = stdin_fechou => eprintln!("O programa que abriu o Ignis fechou a entrada: saindo."),
-        _ = pai_sumiu => eprintln!("O programa que abriu o Ignis terminou: saindo."),
+        _ = stdin_fechou => eprintln!("{}", tr("O programa que abriu o Ignis fechou a entrada: saindo.")),
+        _ = pai_sumiu => eprintln!("{}", tr("O programa que abriu o Ignis terminou: saindo.")),
         // (o aviso de pronto termina e solta o canal: só um erro de verdade conta)
         Ok(()) = &mut erro_rx => falhou = true,
         _ = saida.wait_for(|c| c.is_some()) => {}
@@ -171,9 +181,9 @@ async fn servir(o: OpcoesServir) {
     motor.shutdown_all().await;
     let _ = api.await;
     if let Some(c) = comando {
-        eprintln!("Instalando a versão nova do Ignis…");
+        eprintln!("{}", tr("Instalando a versão nova do Ignis…"));
         if let Err(e) = ignis_core::atualizador::rodar_separado(&c) {
-            eprintln!("Não consegui iniciar o instalador: {e}");
+            eprintln!("{}", tr(&format!("Não consegui iniciar o instalador: {e}")));
         }
     }
     if falhou {
@@ -259,14 +269,23 @@ mod tests {
 
     #[test]
     fn le_as_opcoes_do_servir() {
-        let o = ler_opcoes(&a(&["--pasta", "/tmp/x", "--porta=0", "--embutido", "--pai", "42", "--token", "s3"])).unwrap();
+        let o =
+            ler_opcoes(&a(&["--pasta", "/tmp/x", "--porta=0", "--embutido", "--pai", "42", "--token", "s3", "--idioma", "en"])).unwrap();
         assert_eq!(
             o,
-            OpcoesServir { pasta: Some(PathBuf::from("/tmp/x")), porta: Some(0), embutido: true, pai: Some(42), token: Some("s3".into()) }
+            OpcoesServir {
+                pasta: Some(PathBuf::from("/tmp/x")),
+                porta: Some(0),
+                embutido: true,
+                pai: Some(42),
+                token: Some("s3".into()),
+                idioma: Some(Idioma::En)
+            }
         );
         assert!(ler_opcoes(&a(&["--porta", "70000"])).is_err());
         assert!(ler_opcoes(&a(&["--porta"])).is_err());
         assert!(ler_opcoes(&a(&["--voar"])).is_err());
+        assert!(ler_opcoes(&a(&["--idioma", "klingon"])).is_err());
         if std::env::var_os("IGNIS_HOME").is_none() {
             assert!(ler_opcoes(&a(&["--embutido"])).unwrap_err().contains("--pasta"));
         }

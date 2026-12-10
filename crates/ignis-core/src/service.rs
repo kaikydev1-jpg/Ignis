@@ -255,6 +255,8 @@ pub struct MotorOptions {
     pub porta_fixa: Option<u16>,
     /// Exige `Authorization: Bearer <token>` em todas as rotas.
     pub token: Option<String>,
+    /// Idioma das mensagens pedido na linha de comando, que vale mais que o do `config.json`.
+    pub idioma_fixo: Option<crate::idioma::Idioma>,
 }
 
 /// Pastas de modelos de outros programas (Ollama, Hugging Face, LM Studio).
@@ -295,6 +297,7 @@ impl Default for MotorOptions {
             embutido: false,
             porta_fixa: None,
             token: None,
+            idioma_fixo: None,
         }
     }
 }
@@ -362,6 +365,7 @@ pub struct Motor {
     embutido: bool,
     porta_fixa: Option<u16>,
     token: Option<String>,
+    idioma_fixo: Option<crate::idioma::Idioma>,
     /// Memória e processador medidos na hora (para `/motor/estado`).
     ao_vivo: tokio::sync::Mutex<crate::metricas::Medidor>,
     ao_vivo_json: RwLock<Option<Value>>,
@@ -500,6 +504,7 @@ impl Motor {
             embutido: opts.embutido,
             porta_fixa: opts.porta_fixa,
             token: opts.token.filter(|t| !t.is_empty()),
+            idioma_fixo: opts.idioma_fixo,
             ao_vivo: tokio::sync::Mutex::new(crate::metricas::Medidor::default()),
             ao_vivo_json: RwLock::new(None),
             shutdown: CancellationToken::new(),
@@ -534,6 +539,11 @@ impl Motor {
     /// Senha exigida pela API (`Authorization: Bearer`), se houver.
     pub fn token(&self) -> Option<&str> {
         self.token.as_deref()
+    }
+
+    /// Idioma das mensagens: o da linha de comando, senão o da configuração.
+    pub fn idioma(&self) -> crate::idioma::Idioma {
+        self.idioma_fixo.or_else(|| crate::idioma::Idioma::de_texto(&self.settings().idioma)).unwrap_or_default()
     }
 
     fn touch(&self) {
@@ -2618,6 +2628,7 @@ impl Motor {
             "ao_vivo": ao_vivo,
             "embutido": self.embutido,
             "somente_uso_comercial": s.somente_uso_comercial,
+            "idioma": self.idioma().codigo(),
             "reserva": self.reserva_json(),
             "modelos_carregados": self.carregados_json(),
             "precisa_preparar": self.needs_preparation(),

@@ -93,6 +93,13 @@ fn porta_ocupada_avisa_na_linha_e_sai_com_erro() {
     assert!(linha["mensagem"].as_str().unwrap().contains(&porta));
     let st = esperar_sair(&mut c, Duration::from_secs(30));
     assert_eq!(st.code(), Some(1));
+
+    // a mesma linha em inglês com --idioma en (pedido do OpenMesh)
+    let mut c = abrir(d.path(), &["--porta", &porta, "--idioma", "en"]);
+    let linha = primeira_linha(&mut c);
+    let msg = linha["mensagem"].as_str().unwrap();
+    assert!(msg.starts_with(&format!("Port {porta} is already in use by another program")), "{linha}");
+    assert_eq!(esperar_sair(&mut c, Duration::from_secs(30)).code(), Some(1));
 }
 
 #[test]

@@ -190,6 +190,21 @@ Sempre neste formato (compatível com a OpenAI, mais `erro` em português):
 | 401 | `token_invalido` | Ignis embutido aberto com `--token` e o pedido sem `Authorization: Bearer` certo (0.5.0) | mandar a senha |
 | 403 | `licenca_nao_comercial` | `somente_uso_comercial` ligado e o modelo (de conversa, embeddings ou voz) tem licença que proíbe uso comercial (0.5.0) | escolher outro modelo (ex.: `"model": "chatterbox"` na voz) |
 
+### Idioma das mensagens (desde a 0.6.0, pedido do OpenMesh)
+O padrão é **português do Brasil**. Para receber em **inglês** os textos que o Ignis escreve
+(`error.message`, `erro`, `fase_texto`, `avisos`, `motivo`, `dica`, `rotulo`, notas de licença,
+descrições do catálogo e dos modelos de voz e imagem):
+- **`X-Ignis-Idioma: en`** no pedido: só naquele pedido (`pt-BR` volta ao português);
+- **`POST /motor/config {"idioma": "en"}`**: todos os pedidos (`"pt-BR"` volta; outro valor dá 400);
+- **`ignis-cli servir --idioma en`** (ou a variável `IGNIS_IDIOMA`): vale mais que a configuração e também traduz a linha `{"ignis":"erro","mensagem"}`.
+
+Ordem: cabeçalho, depois `--idioma`/`IGNIS_IDIOMA`, depois `idioma` da configuração.
+`GET /motor/estado` diz o idioma em uso em `idioma` (`"pt-BR"` ou `"en"`). Os **códigos**
+(`error.code`, `fase`, `encaixe`, `uso_comercial`...) e os nomes dos campos não mudam. Nunca
+são traduzidas a resposta do modelo, a transcrição, nomes de modelos e vozes nem caminhos.
+Só as rotas `/motor/*` e as respostas de erro passam pela tradução. Texto sem tradução
+(ex.: mensagem nova numa versão futura) sai em português.
+
 ## 4. Rotas próprias (`/motor/*`)
 Todas respondem JSON. `POST` aceita corpo JSON.
 
@@ -225,7 +240,7 @@ Todas respondem JSON. `POST` aceita corpo JSON.
 | `POST /motor/audio/preparar` `{"familias":["voz","transcricao","voz-comercial","imagem"]}` | Baixa os motores (Vulkan e processador) e o modelo de cada família. Sem `familias`: voz e transcrição (com `somente_uso_comercial`: voz comercial e transcrição; pedir `"voz"` nesse modo dá 403 `licenca_nao_comercial`) |
 | `POST /motor/audio/descarregar` | Tira a voz, a transcrição, a voz comercial e a imagem da memória |
 | `POST /motor/audio/teste` `{"texto"?, "voz"?}` | Gera uma fala de teste: `{"wav_b64", "segundos", "motor", "modelo"}` |
-| `GET /motor/config` / `POST /motor/config` | Configurações (`porta`, `descarregar_apos_min`, `contexto_preferido`, `abrir_com_computador`, `procurar_atualizacoes` (aviso de versão nova uma vez por dia, ligado por padrão; o nome antigo `procurar_atualizacoes_sozinho` ainda é aceito), `contexto_automatico` (padrão `true`), `cache_kv` (`"f16"` padrão ou `"q8_0"`), `llama_server_proprio`, `modelo_padrao`, `botoes_janela`: `auto`/`windows`/`gnome`/`kde`/`mac`/`matsu`, `somente_uso_comercial` (0.5.0, padrão `false`): recusa com 403 `licenca_nao_comercial` modelos cuja licença proíbe uso comercial (`uso_comercial: "nao"`); `"condicional"` passa) |
+| `GET /motor/config` / `POST /motor/config` | Configurações (`porta`, `descarregar_apos_min`, `contexto_preferido`, `abrir_com_computador`, `procurar_atualizacoes` (aviso de versão nova uma vez por dia, ligado por padrão; o nome antigo `procurar_atualizacoes_sozinho` ainda é aceito), `contexto_automatico` (padrão `true`), `cache_kv` (`"f16"` padrão ou `"q8_0"`), `llama_server_proprio`, `modelo_padrao`, `botoes_janela`: `auto`/`windows`/`gnome`/`kde`/`mac`/`matsu`, `idioma` (0.6.0, `"pt-BR"` padrão ou `"en"`: idioma das mensagens), `somente_uso_comercial` (0.5.0, padrão `false`): recusa com 403 `licenca_nao_comercial` modelos cuja licença proíbe uso comercial (`uso_comercial: "nao"`); `"condicional"` passa) |
 | `GET /motor/atualizacoes`, `POST /motor/atualizacoes/procurar`, `POST /motor/atualizacoes/aplicar` `{"item":"app"\|"motor"\|"catalogo"}` | Atualizações (nunca no meio de uma conversa). `"app"` baixa a versão nova do Ignis para o tipo de instalação (`instalacao` em `/motor/estado`), confere o SHA-256, fecha, instala e abre de novo |
 | `GET /motor/hf/buscar?q=qwen3` | Busca qualquer modelo GGUF no Hugging Face (`repo`, `downloads`, `licenca`, `pede_aceite`, `multimodal`) |
 | `GET /motor/hf/repo?repo=dono/nome` | Versões (quantizações) de um repositório, com tamanho, partes, arquivo de visão/áudio (`mmproj`) e uma estimativa de "cabe na placa" |
@@ -286,7 +301,7 @@ mais nova) e `ignis-cli-windows-x64.zip` (`ignis-cli.exe` + pasta `vcrt` com as 
 que os motores precisam; mantenha a pasta ao lado do `.exe`). As somas estão no `SHA256SUMS.txt`
 da mesma versão.
 ```
-ignis-cli servir --embutido --pasta <dir> --porta 0 [--pai <pid>] [--token <segredo>]
+ignis-cli servir --embutido --pasta <dir> --porta 0 [--pai <pid>] [--token <segredo>] [--idioma en]
 ```
 | Opção | O que faz |
 |---|---|
@@ -294,6 +309,7 @@ ignis-cli servir --embutido --pasta <dir> --porta 0 [--pai <pid>] [--token <segr
 | `--porta <n>` | Porta da API, que vale mais que a do `config.json`. **`--porta 0`**: o sistema escolhe uma livre. Porta ocupada → linha `{"ignis":"erro","mensagem":"…"}` e sai com código 1 |
 | `--embutido` | Sem atualizador próprio (não procura versão nova; `POST /motor/atualizacoes/aplicar {"item":"app"}` → 400; quem atualiza é o programa que abriu, trocando o binário), sem "abrir com o computador" (não grava no login), não mexe no `config.json` do Ignis instalado (usa a `--pasta`). O `ignis-cli` nunca teve bandeja nem janela. **Sai quando o stdin fecha**: o pai precisa abrir o Ignis com o stdin num pipe e deixá-lo aberto |
 | `--pai <pid>` | Sai quando esse processo some (confere a cada 1 s) |
+| `--idioma <pt-BR\|en>` | Idioma das mensagens (0.6.0; seção 3, "Idioma das mensagens"). Também pela variável `IGNIS_IDIOMA` |
 | `--token <segredo>` | Exige `Authorization: Bearer <segredo>` em **todas** as rotas (sem ele: 401 `token_invalido`; o preflight `OPTIONS` do navegador passa). Prefira a variável **`IGNIS_TOKEN`**: a linha de comando de um processo é visível para outros programas do computador |
 
 Quando a API fica pronta, o Ignis imprime **uma linha JSON no stdout** (o registro vai todo para o stderr):

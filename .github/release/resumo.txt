@@ -1,1 +1,1 @@
-Ignis por dentro de outros programas (OpenMesh), "somente uso comercial" e memória e processador ao vivo.
+Mensagens do Ignis em inglês para os programas que pedem (OpenMesh), com o português do Brasil como padrão.
