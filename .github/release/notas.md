@@ -58,6 +58,9 @@ Não instala nada e não precisa de libfuse2. Também dá para usar o Flatpak.
 Fechar a janela deixa o Ignis perto do relógio. Para encerrar, use **Sair** no menu do ícone.
 
 ## Novo nesta versão
+- **Mensagens em inglês** (pedido do OpenMesh): erros, avisos, estado, motivos dos motores, catálogo e licenças saem em inglês para quem pedir, com o **português do Brasil como padrão**. Três jeitos de escolher: `{"idioma": "en"}` em `/motor/config` (vale para todos os pedidos), o cabeçalho `X-Ignis-Idioma: en` (só naquele pedido) ou `ignis-cli servir --idioma en` (ou a variável `IGNIS_IDIOMA`). Os códigos de erro e os nomes dos campos não mudam, e a resposta dos modelos e as transcrições nunca são traduzidas. A janela do Ignis continua em português.
+
+## Na versão 0.5.0
 - **O Ignis por dentro de outros programas** (pedido do OpenMesh): `ignis-cli servir --embutido --pasta <dir> --porta 0` roda o Ignis sem janela nem bandeja, com pasta própria, porta livre avisada numa linha JSON, senha opcional (`IGNIS_TOKEN`) e saída sozinha quando o programa que o abriu fecha. O `ignis-cli` agora vem sozinho em cada versão (`ignis-cli-linux-x64.tar.gz` e `ignis-cli-windows-x64.zip`).
 - **Sem baixar duas vezes:** o Ignis embutido enxerga os modelos do Ignis instalado (pacote ou Flatpak) e usa o mesmo arquivo, sem mexer em nada lá.
 - **Somente uso comercial:** com `somente_uso_comercial: true` em `/motor/config`, o Ignis recusa modelos cuja licença proíbe venda (erro `licenca_nao_comercial`). A lista de vozes também diz a licença de cada modelo de voz.

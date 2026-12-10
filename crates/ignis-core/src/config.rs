@@ -37,6 +37,8 @@ pub struct Settings {
     pub botoes_janela: String,
     /// Recusar modelos cuja licença proíbe uso comercial (erro `licenca_nao_comercial`).
     pub somente_uso_comercial: bool,
+    /// Idioma das mensagens da API: "pt-BR" (padrão) ou "en".
+    pub idioma: String,
 }
 
 impl Default for Settings {
@@ -55,6 +57,7 @@ impl Default for Settings {
             primeira_execucao_feita: false,
             botoes_janela: "auto".into(),
             somente_uso_comercial: false,
+            idioma: "pt-BR".into(),
         }
     }
 }
@@ -69,6 +72,7 @@ impl Settings {
         if !crate::janela::ESTILOS.contains(&self.botoes_janela.as_str()) {
             self.botoes_janela = "auto".into();
         }
+        self.idioma = crate::idioma::Idioma::de_texto(&self.idioma).unwrap_or_default().codigo().into();
     }
 }
 
@@ -92,6 +96,8 @@ pub struct SettingsPatch {
     pub modelo_padrao: Option<String>,
     pub botoes_janela: Option<String>,
     pub somente_uso_comercial: Option<bool>,
+    /// "pt-BR" ou "en".
+    pub idioma: Option<String>,
 }
 
 impl SettingsPatch {
@@ -131,6 +137,9 @@ impl SettingsPatch {
         }
         if let Some(v) = self.somente_uso_comercial {
             s.somente_uso_comercial = v;
+        }
+        if let Some(v) = self.idioma {
+            s.idioma = v;
         }
         s.sanitize();
     }
@@ -177,5 +186,8 @@ mod tests {
         assert_eq!(s.botoes_janela, "mac");
         SettingsPatch { botoes_janela: Some("amiga".into()), ..Default::default() }.apply(&mut s);
         assert_eq!(s.botoes_janela, "auto", "estilo desconhecido volta ao automático");
+        assert_eq!(s.idioma, "pt-BR");
+        SettingsPatch { idioma: Some("en-US".into()), ..Default::default() }.apply(&mut s);
+        assert_eq!(s.idioma, "en");
     }
 }

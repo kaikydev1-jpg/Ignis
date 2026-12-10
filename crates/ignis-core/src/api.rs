@@ -25,6 +25,8 @@ use crate::config::SettingsPatch;
 use crate::service::{Motor, MotorError};
 
 pub const HEADER_REQUISICAO: &str = "x-ignis-requisicao";
+/// Idioma das mensagens só neste pedido ("pt-BR" ou "en"), acima da configuração.
+pub const HEADER_IDIOMA: &str = "x-ignis-idioma";
 
 type M = State<Arc<Motor>>;
 
@@ -190,7 +192,37 @@ pub fn router(motor: Arc<Motor>) -> Router {
         .route("/motor/hf/conta", get(hf_conta).post(hf_conta_salvar))
         .layer(DefaultBodyLimit::max(LIMITE_PEDIDO))
         .layer(middleware::from_fn_with_state(motor.clone(), guard))
+        .layer(middleware::from_fn_with_state(motor.clone(), traduzir))
         .with_state(motor)
+}
+
+/// Mensagens em inglês quando pedido (cabeçalho `x-ignis-idioma`, `--idioma` ou `idioma` na
+/// configuração). Só nas rotas `/motor/*` e nos erros: a resposta do modelo e a transcrição
+/// passam intactas.
+async fn traduzir(State(m): M, req: Request, next: Next) -> Response {
+    use crate::idioma::Idioma;
+    let idioma = req.headers().get(HEADER_IDIOMA).and_then(|h| h.to_str().ok()).and_then(Idioma::de_texto).unwrap_or_else(|| m.idioma());
+    let rota_motor = req.uri().path().starts_with("/motor/");
+    let r = next.run(req).await;
+    let json = r.headers().get(header::CONTENT_TYPE).and_then(|c| c.to_str().ok()).is_some_and(|c| c.starts_with("application/json"));
+    if idioma == Idioma::PtBr
+        || !json
+        || !(rota_motor || r.status().is_client_error() || r.status().is_server_error())
+        || r.headers().contains_key(HEADER_REQUISICAO)
+    {
+        return r;
+    }
+    let (mut partes, corpo) = r.into_parts();
+    let bytes = match axum::body::to_bytes(corpo, LIMITE_PEDIDO).await {
+        Ok(b) => b,
+        Err(e) => return err_response(500, "server_error", &format!("{e}")),
+    };
+    let Ok(mut v) = serde_json::from_slice::<Value>(&bytes) else {
+        return Response::from_parts(partes, Body::from(bytes));
+    };
+    crate::idioma::traduzir_json(&mut v, idioma);
+    partes.headers.remove(header::CONTENT_LENGTH);
+    Response::from_parts(partes, Body::from(serde_json::to_vec(&v).unwrap_or_default()))
 }
 
 async fn root() -> Response {
@@ -1175,6 +1207,9 @@ async fn config_get(State(m): M) -> Response {
 }
 
 async fn config_set(State(m): M, Json(p): Json<SettingsPatch>) -> Response {
+    if p.idioma.as_deref().is_some_and(|i| crate::idioma::Idioma::de_texto(i).is_none()) {
+        return err_response(400, "invalid_request_error", "\"idioma\" precisa ser \"pt-BR\" ou \"en\".");
+    }
     match m.update_settings(p) {
         Ok(s) => ok(serde_json::to_value(s).unwrap_or(Value::Null)),
         Err(e) => e.into_response(),
