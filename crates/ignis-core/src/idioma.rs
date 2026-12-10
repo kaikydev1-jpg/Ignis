@@ -253,7 +253,8 @@ mod tests {
                 if c.is_dir() {
                     pastas.push(c);
                 } else if c.file_name().is_some_and(|n| n != "idioma_en.rs") && c.extension().is_some_and(|x| x == "rs" || x == "json") {
-                    fonte.push_str(&std::fs::read_to_string(&c).unwrap());
+                    // no Windows o checkout vem com CRLF
+                    fonte.push_str(&std::fs::read_to_string(&c).unwrap().replace("\r\n", "\n"));
                 }
             }
         }
